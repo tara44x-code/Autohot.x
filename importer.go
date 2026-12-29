@@ -650,6 +650,8 @@ var (
 	reQuote = regexp.MustCompile(`"([^"]+)"`)
 	reIdle  = regexp.MustCompile(`(?im)^\s*SADF\s*:=\s*Seq\(\s*"([^"]+)"`)
 	reTrail = regexp.MustCompile(`(?ims)^\s*Trail\(\)\s*\{(.*?)^\}`)
+	reSized = regexp.MustCompile(`(?im)Seq\(\s*"([^"]+)"\s*,\s*\d+\s*,\s*(\w+)`)
+	reNum   = regexp.MustCompile(`^\s*(\d{1,4})\b`)
 	reWord  = regexp.MustCompile(`\w+`)
 	reNoTxt = regexp.MustCompile(`(?im)^\s*NAME_ON\s*:=\s*(false|0)`)
 	reVar   = regexp.MustCompile(`(?im)^\s*(\w+)\s*:=\s*(.*)$`)
@@ -691,6 +693,19 @@ func assign(p *Pack, stems, sounds []string, script string) {
 		for _, m := range reVar.FindAllStringSubmatch(script, -1) {
 			plain[strings.ToLower(m[1])] = strings.ToLower(m[2])
 		}
+		number := func(name string, lo, hi int) int { // a "NAME := 80" setting, or 0
+			if m := reNum.FindStringSubmatch(plain[strings.ToLower(name)]); m != nil {
+				if n, _ := strconv.Atoi(m[1]); n >= lo && n <= hi {
+					return n
+				}
+			}
+			return 0
+		}
+		for _, m := range reSized.FindAllStringSubmatch(script, -1) {
+			if s := p.seq(idx(m[1])); s != nil && s.Size == 0 {
+				s.Size = number(m[2], 20, 300)
+			}
+		}
 		for _, m := range reSeq.FindAllStringSubmatch(script, -1) {
 			vars[strings.ToLower(m[1])] = idx(m[2])
 		}
@@ -722,6 +737,9 @@ func assign(p *Pack, stems, sounds []string, script string) {
 		if m := reIdle.FindStringSubmatch(script); m != nil {
 			if id := idx(m[1]); id != "" {
 				p.Click["sleep"], used[id], jobOf[id] = id, true, "sleep"
+				if ms := number("IDLE_FRAME_MS", 10, 500); ms > 0 {
+					p.seq(id).Ms = ms
+				}
 			}
 		}
 		if m := reTrail.FindStringSubmatch(script); m != nil {

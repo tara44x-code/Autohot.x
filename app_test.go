@@ -369,6 +369,35 @@ func TestImport(t *testing.T) {
 	}
 }
 
+// The sample is a real pack, present only on the build machine.
+func TestRealmPack(t *testing.T) {
+	b, err := os.ReadFile("/mnt/user-data/uploads/afe5166c-Realm_of_Legends_Cursors.zip")
+	if err != nil {
+		t.Skip()
+	}
+	l := library{t.TempDir()}
+	ps, err := l.importZip(b, "Realm")
+	if err != nil || len(ps) != 1 {
+		t.Fatal(err)
+	}
+	p := ps[0]
+	if s := p.seq(p.Click["sleep"]); s.Name != "idle" || s.Ms != 90 || s.Size != 80 {
+		t.Error(s)
+	}
+	if g := p.names(p.Audio["left"], p.Audio["right"], p.Audio["middle"]); g != "left_click,right_click,middle_click" || len(p.Cursors) != 17 {
+		t.Error(g)
+	}
+	c := defaultConfig()
+	c.Effects = p.ID
+	fx, err := l.load(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fx.Trail[0].lift != 0 || fx.Trail[1].lift != -1 || fx.Trail[2].lift != 1 || fx.Trail[3].lift != 0 {
+		t.Error("sparkle floats, ember rises, leaf falls, rune floats")
+	}
+}
+
 func FuzzCursor(f *testing.F) {
 	for _, n := range []string{"small.cur"} {
 		if b, err := os.ReadFile("/tmp/cur/" + n); err == nil {

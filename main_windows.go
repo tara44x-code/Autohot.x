@@ -38,6 +38,7 @@ var (
 	pGetCursorPos          = user32.NewProc("GetCursorPos")
 	pGetCursorInfo         = user32.NewProc("GetCursorInfo")
 	pLoadCursor            = user32.NewProc("LoadCursorW")
+	pDestroyCursor         = user32.NewProc("DestroyCursor")
 	pLoadIcon              = user32.NewProc("LoadIconW")
 	pLoadImage             = user32.NewProc("LoadImageW")
 	pGetSystemMetrics      = user32.NewProc("GetSystemMetrics")
@@ -241,7 +242,7 @@ func (hkcu) Delete(key, name string) error {
 
 func reloadCursors() error {
 	const spiSetCursors = 0x57
-	if r, _, err := pSystemParametersInfo.Call(spiSetCursors, 0, 0, 0); r == 0 {
+	if r, _, err := pSystemParametersInfo.Call(spiSetCursors, 0, 0, 2); r == 0 {
 		return err
 	}
 	return nil
@@ -336,7 +337,29 @@ func (w *win) SetAutostart(on bool) error {
 
 func (w *win) ApplyCursors(dir string, p *Pack) error {
 	defer w.forgetV1()
-	return w.cursors.Apply(dir, p)
+	// Ask Windows to open every file first, so a bad one is named instead of
+	// silently leaving the old pointer.
+	for _, r := range cursorRoles {
+		f := p.Cursors[r.reg]
+		if f == "" {
+			continue
+		}
+		h, _, err := pLoadImage.Call(0, uintptr(unsafe.Pointer(u16(filepath.Join(dir, "cur", filepath.Base(f))))), 2, 0, 0, 0x10) // IMAGE_CURSOR, LR_LOADFROMFILE
+		if h == 0 {
+			return errors.New("وندوز ما كدر يفتح مؤشر " + r.ar + ": " + err.Error())
+		}
+		pDestroyCursor.Call(h)
+	}
+	if err := w.cursors.Apply(dir, p); err != nil {
+		return errors.New("وندوز ما ركب المؤشرات: " + err.Error())
+	}
+	if px := w.PointerSize(); px != 32 { // keep the chosen size with the new pointers
+		pSystemParametersInfo.Call(0x2029, 0, uintptr(px), 1)
+	}
+	if v, ok := (hkcu{}).Get(cursorKey, "Arrow"); p.Cursors["Arrow"] != "" && (!ok || !strings.HasPrefix(strings.ToLower(v.Str), strings.ToLower(dir))) {
+		return errors.New("برنامج ثاني رجّع المؤشرات القديمة. أغلق أي برنامج مؤشرات وجرب مرة ثانية")
+	}
+	return nil
 }
 func (w *win) RestoreCursors() error {
 	defer w.forgetV1()

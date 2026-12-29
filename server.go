@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const version = "1.4"
+const version = "1.5"
 
 //go:embed ui.html
 var uiHTML []byte
@@ -168,19 +168,19 @@ func (a *app) use(id string) error {
 	if err != nil {
 		return err
 	}
+	var bad error // a pointer problem must not hold back the effects
 	if len(p.Cursors) > 0 {
-		if err := a.p.ApplyCursors(a.lib.path(p.ID), p); err != nil {
-			return err
-		}
+		bad = a.p.ApplyCursors(a.lib.path(p.ID), p)
 	}
-	return a.apply(func(c *Config) {
-		if len(p.Cursors) > 0 {
+	err = a.apply(func(c *Config) {
+		if len(p.Cursors) > 0 && bad == nil {
 			c.Cursors = p.ID
 		}
 		if p.hasEffects() {
 			c.Effects = p.ID
 		}
 	})
+	return errors.Join(bad, err)
 }
 
 type request struct {

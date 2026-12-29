@@ -23,7 +23,8 @@ type Seq struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	N    int    `json:"n"`
-	Ms   int    `json:"ms"` // per frame, 0 = the usual speed for its job
+	Size int    `json:"size,omitempty"` // percent the pack asks for, 0 = 100
+	Ms   int    `json:"ms"`             // per frame, 0 = the usual speed for its job
 }
 
 type Sound struct {
@@ -281,12 +282,12 @@ type FX struct {
 
 func liftOf(name string) float64 {
 	n := strings.ToLower(name)
-	for _, k := range []string{"duck", "bubble", "heart", "balloon", "note", "music", "بط", "قلب", "فقاع"} {
+	for _, k := range []string{"duck", "ember", "flame", "bubble", "heart", "balloon", "note", "music", "بط", "قلب", "فقاع"} {
 		if strings.Contains(n, k) {
 			return -1
 		}
 	}
-	for _, k := range []string{"poof", "cloud", "smoke", "غيم", "دخان"} {
+	for _, k := range []string{"rune", "sparkle", "glow", "poof", "cloud", "smoke", "غيم", "دخان"} {
 		if strings.Contains(n, k) {
 			return 0
 		}
@@ -304,6 +305,9 @@ func (l library) load(c Config) (*FX, error) {
 		s := p.seq(id)
 		if s == nil {
 			return nil, nil
+		}
+		if s.Size > 0 {
+			percent = clamp(percent*s.Size/100, 20, 300)
 		}
 		if s.Ms > 0 {
 			ms = s.Ms
