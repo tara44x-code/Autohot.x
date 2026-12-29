@@ -6,11 +6,14 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 var scr = Rect{0, 0, 1920, 1080}
@@ -240,7 +243,7 @@ func (m mem) Delete(k, n string) error { delete(m, k+"|"+n); return nil }
 
 func TestConfigFile(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "x", "c.json")
-	if c, n := loadConfig(p); c != defaultConfig() || n != "" {
+	if c, n := loadConfig(p); !reflect.DeepEqual(c, defaultConfig()) || n != "" {
 		t.Fatal("first run")
 	}
 	c := defaultConfig()
@@ -248,7 +251,7 @@ func TestConfigFile(t *testing.T) {
 	if err := writeJSON(p, c); err != nil {
 		t.Fatal(err)
 	}
-	if g, _ := loadConfig(p); g != c {
+	if g, _ := loadConfig(p); !reflect.DeepEqual(g, c) {
 		t.Fatal(g)
 	}
 	_ = os.WriteFile(p, []byte(`{"trailSize":9999,"spacing":0}`), 0o600)
@@ -256,7 +259,7 @@ func TestConfigFile(t *testing.T) {
 		t.Fatal(g)
 	}
 	_ = os.WriteFile(p, []byte(`{"trail`), 0o600)
-	if g, n := loadConfig(p); g != defaultConfig() || n == "" {
+	if g, n := loadConfig(p); !reflect.DeepEqual(g, defaultConfig()) || n == "" {
 		t.Fatal("damaged")
 	}
 }
@@ -470,6 +473,85 @@ func TestServerLocked(t *testing.T) {
 	}
 	if c := a.config(); c.Follow || !c.Trail || c.ClickSize != 200 || c.Effects != builtinID {
 		t.Error("partial update", c)
+	}
+}
+
+func TestHotkey(t *testing.T) {
+	for in, want := range map[string]string{"alt+ctrl+m": "Ctrl+Alt+M", "Ctrl+Alt+F9": "Ctrl+Alt+F9", "win+shift+5": "Shift+Win+5", "F9": "", "Ctrl+F2": "", "Ctrl+C": "", "Win+E": "",
+		"M": "", "Shift+M": "", "F": "", "F12": "", "Ctrl": "", "Ctrl+A+B": "", "Shift+F": "", "": "", "Ctrl+É": ""} {
+		if _, _, n, err := parseHotkey(in); n != want || (err == nil) != (want != "") {
+			t.Errorf("%q: %q %v", in, n, err)
+		}
+	}
+	if m, vk, _, _ := parseHotkey("Ctrl+Alt+M"); m != 3 || vk != 'M' {
+		t.Error(m, vk)
+	}
+	if _, vk, _, _ := parseHotkey("Ctrl+Alt+F1"); vk != 0x70 {
+		t.Error(vk)
+	}
+}
+
+func TestExeName(t *testing.T) {
+	for in, want := range map[string]string{`"C:\Games\Foo.EXE"`: "foo.exe", "foo": "foo.exe", " ": "", "a|b": "", `C:\`: ""} {
+		if g := exeName(in); g != want {
+			t.Error(in, g)
+		}
+	}
+}
+
+func TestDaily(t *testing.T) {
+	f := &fake{}
+	a := newApp(f, t.TempDir())
+	x, y := imp(t, a.lib, "loose.zip")[0], imp(t, a.lib, "script.zip")[0]
+	day := time.Date(2026, 12, 29, 23, 0, 0, 0, time.UTC)
+	a.mu.Lock()
+	_ = a.use(x.ID)
+	a.mu.Unlock()
+	a.daily(day.AddDate(0, 0, 5)) // off
+	if a.cfg.Effects != x.ID || a.cfg.DailyDate != "" {
+		t.Fatal("changed while off")
+	}
+	_ = a.update(func(c *Config) { c.Daily = true })
+	for i, want := range []string{x.ID, x.ID, y.ID, x.ID} { // today, again today, tomorrow, day after
+		a.daily(day.AddDate(0, 0, max(0, i-1)))
+		if a.cfg.Effects != want || i > 1 && f.cursors != want {
+			t.Fatal(i, a.cfg.Effects, f.cursors)
+		}
+	}
+	_ = a.update(func(c *Config) { c.Effects, c.Cursors = builtinID, "" })
+	a.daily(day.AddDate(0, 0, 9))
+	if a.cfg.Effects != builtinID {
+		t.Fatal("must stay stopped")
+	}
+}
+
+func TestUpdate(t *testing.T) {
+	for _, x := range [][2]string{{"1.10", "1.9"}, {"2.0", "1.9.9"}, {"1.3.1", "1.3"}} {
+		if !newer(x[0], x[1]) || newer(x[1], x[0]) || newer(x[0], x[0]) {
+			t.Error(x)
+		}
+	}
+	if b, _ := os.ReadFile("version.txt"); strings.TrimSpace(string(b)) != version {
+		t.Error("version.txt must match")
+	}
+	body, code := "9.9\n", 200
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code); _, _ = w.Write([]byte(body)) }))
+	defer s.Close()
+	old := updateURL
+	updateURL = s.URL
+	defer func() { updateURL = old }()
+	f := &fake{}
+	a := newApp(f, t.TempDir())
+	if a.checkUpdate() != nil || a.checkUpdate() != nil || a.latest != "9.9" || f.told != 1 {
+		t.Error("notice must come once", a.latest, f.told)
+	}
+	for _, b := range []string{"<html>", "9.9<script>", ""} {
+		if body = b; a.checkUpdate() == nil {
+			t.Error(b)
+		}
+	}
+	if body, code = "9.9", 404; a.checkUpdate() == nil {
+		t.Error("404")
 	}
 }
 

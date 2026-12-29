@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 )
@@ -13,7 +14,8 @@ type fake struct {
 	cursors   string
 	played    int
 	cfg       Config
-	px        int
+	px, told  int
+	hot       string
 	fx        *FX
 }
 
@@ -26,7 +28,18 @@ func (f *fake) Changed(c Config, fx *FX)               { f.cfg, f.fx = c, fx }
 func (f *fake) Play(pcm []byte)                        { f.played++; fmt.Println("play", len(pcm)) }
 func (f *fake) PointerSize() int                       { return max(f.px, 32) }
 func (f *fake) SetPointerSize(n int) error             { f.px = n; return nil }
-func (f *fake) Quit()                                  { os.Exit(0) }
+func (f *fake) SetHotkey(s string) error {
+	if s == "Ctrl+Alt+Z" {
+		return errors.New("هذا الاختصار مستخدم من برنامج ثاني. اختار غيره")
+	}
+	f.hot = s
+	return nil
+}
+func (f *fake) Apps() []AppInfo {
+	return []AppInfo{{"photoshop.exe", "Adobe Photoshop"}, {"game.exe", "My <b>Game</b>"}}
+}
+func (f *fake) Notify(t, text string) { f.told++ }
+func (f *fake) Quit()                 { os.Exit(0) }
 
 func main() {
 	a := newApp(&fake{}, os.Args[1])

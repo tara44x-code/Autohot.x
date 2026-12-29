@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -59,6 +60,16 @@ var (
 	pDestroyMenu           = user32.NewProc("DestroyMenu")
 	pSystemParametersInfo  = user32.NewProc("SystemParametersInfoW")
 	pSetProcessDpiCtx      = user32.NewProc("SetProcessDpiAwarenessContext")
+	pRegisterHotKey        = user32.NewProc("RegisterHotKey")
+	pUnregisterHotKey      = user32.NewProc("UnregisterHotKey")
+	pSendMessageTimeout    = user32.NewProc("SendMessageTimeoutW")
+	pIsWindowVisible       = user32.NewProc("IsWindowVisible")
+	pIsIconic              = user32.NewProc("IsIconic")
+	pAllowSetForeground    = user32.NewProc("AllowSetForegroundWindow")
+	pGetWindowThreadPID    = user32.NewProc("GetWindowThreadProcessId")
+	pOpenProcess           = kernel32.NewProc("OpenProcess")
+	pCloseHandle           = kernel32.NewProc("CloseHandle")
+	pQueryImageName        = kernel32.NewProc("QueryFullProcessImageNameW")
 	pMessageBox            = user32.NewProc("MessageBoxW")
 
 	pCreateCompatibleDC = gdi32.NewProc("CreateCompatibleDC")
@@ -158,6 +169,8 @@ const (
 	wmTray          = 0x8001 // WM_APP+1
 	wmConfig        = 0x8002
 	wmOpen          = 0x8003
+	wmSetHotkey     = 0x8004
+	wmHotkey        = 0x0312
 
 	timerTick = 1
 	timerTray = 2
@@ -242,6 +255,7 @@ type change struct {
 }
 
 type win struct {
+	opened  atomic.Int64 // when the settings were last launched
 	scale   float64
 	app     *app
 	dir     string
@@ -263,7 +277,6 @@ type win struct {
 	busyIDs map[uintptr]bool
 	fsAt    int64
 	fsOn    bool
-	topAt   int64
 }
 
 const (
@@ -391,15 +404,138 @@ func (w *win) Changed(c Config, fx *FX) {
 }
 func (w *win) Quit() { pPostMessage.Call(w.hwnd.Load(), wmClose, 0, 0) }
 
+// openUI shows the settings: the window already open if there is one, else a
+// new one. Repeated clicks while it is still loading are ignored.
 func (w *win) openUI() {
-	u := w.app.url()
 	go func() {
+		if w.app.pages.open() && focusSettings() {
+			return
+		}
+		now := time.Now().UnixMilli()
+		last := w.opened.Load()
+		if now-last < 6000 && !w.app.pages.open() || !w.opened.CompareAndSwap(last, now) {
+			return
+		}
+		u := w.app.url()
 		// Edge ships with Windows and can show the page as a plain window.
 		r, _, _ := pShellExecute.Call(0, uintptr(unsafe.Pointer(u16("open"))), uintptr(unsafe.Pointer(u16("msedge.exe"))), uintptr(unsafe.Pointer(u16("--app="+u+" --window-size=980,900"))), 0, 1)
 		if r <= 32 {
 			pShellExecute.Call(0, uintptr(unsafe.Pointer(u16("open"))), uintptr(unsafe.Pointer(u16(u))), 0, 0, 1)
 		}
 	}()
+}
+
+func windowTitle(h uintptr) string {
+	var b [256]uint16
+	pGetWindowText.Call(h, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)))
+	return syscall.UTF16ToString(b[:])
+}
+
+func focusSettings() bool {
+	cls := u16("Chrome_WidgetWin_1") // Edge, Chrome and similar browsers
+	var h uintptr
+	for i := 0; i < 1000; i++ {
+		if h, _, _ = pFindWindowEx.Call(0, h, uintptr(unsafe.Pointer(cls)), 0); h == 0 {
+			return false
+		}
+		if v, _, _ := pIsWindowVisible.Call(h); v == 0 || !strings.HasPrefix(windowTitle(h), "Autohot.x") {
+			continue
+		}
+		if m, _, _ := pIsIconic.Call(h); m != 0 {
+			pShowWindow.Call(h, 9) // SW_RESTORE
+		}
+		pSetForegroundWindow.Call(h)
+		return true
+	}
+	return false
+}
+
+func exeOf(h uintptr) string {
+	var pid uint32
+	pGetWindowThreadPID.Call(h, uintptr(unsafe.Pointer(&pid)))
+	if pid == 0 {
+		return ""
+	}
+	p, _, _ := pOpenProcess.Call(0x1000, 0, uintptr(pid)) // QUERY_LIMITED_INFORMATION
+	if p == 0 {
+		return ""
+	}
+	defer pCloseHandle.Call(p)
+	var b [1024]uint16
+	n := uint32(len(b))
+	if r, _, _ := pQueryImageName.Call(p, 0, uintptr(unsafe.Pointer(&b[0])), uintptr(unsafe.Pointer(&n))); r == 0 {
+		return ""
+	}
+	return exeName(syscall.UTF16ToString(b[:]))
+}
+
+func (w *win) Apps() []AppInfo {
+	out := []AppInfo{}
+	self, _ := os.Executable()
+	seen := map[string]bool{"": true, exeName(self): true, "explorer.exe": true, "applicationframehost.exe": true, "textinputhost.exe": true, "systemsettings.exe": true}
+	var h uintptr
+	for i := 0; i < 3000; i++ {
+		if h, _, _ = pFindWindowEx.Call(0, h, 0, 0); h == 0 {
+			break
+		}
+		if v, _, _ := pIsWindowVisible.Call(h); v == 0 {
+			continue
+		}
+		if t := windowTitle(h); t != "" && !strings.HasPrefix(t, "Autohot.x") {
+			if e := exeOf(h); !seen[e] {
+				seen[e] = true
+				out = append(out, AppInfo{e, t})
+			}
+		}
+	}
+	return out
+}
+
+// SetHotkey is called from other goroutines, but Windows ties a hotkey to the
+// window's own thread, so the work is handed over and its result awaited.
+func (w *win) SetHotkey(combo string) error {
+	mods, vk := 0, 0
+	if combo != "" {
+		var err error
+		if mods, vk, _, err = parseHotkey(combo); err != nil {
+			return err
+		}
+	}
+	var res uintptr
+	r, _, _ := pSendMessageTimeout.Call(w.hwnd.Load(), wmSetHotkey, uintptr(mods), uintptr(vk), 2, 3000, uintptr(unsafe.Pointer(&res)))
+	if r == 0 || res != 1 {
+		return errors.New("هذا الاختصار مستخدم من برنامج ثاني. اختار غيره")
+	}
+	return nil
+}
+
+func (w *win) bindHotkey(mods, vk uintptr) uintptr {
+	h := w.hwnd.Load()
+	pUnregisterHotKey.Call(h, 1)
+	if vk == 0 {
+		return 1
+	}
+	r, _, _ := pRegisterHotKey.Call(h, 1, mods|0x4000, vk) // NOREPEAT
+	return min(r, 1)
+}
+
+// toggle runs off the window thread, which must stay free to answer others.
+func (w *win) toggle() {
+	go func() {
+		if err := w.app.update(func(c *Config) { c.Enabled = !c.Enabled }); err != nil {
+			alert(err.Error())
+			return
+		}
+		w.app.pages.refresh()
+	}()
+}
+
+// Notify shows a normal Windows notification from the tray icon.
+func (w *win) Notify(title, text string) {
+	n := notifyIconData{Size: uint32(unsafe.Sizeof(notifyIconData{})), Hwnd: w.hwnd.Load(), ID: 1, Flags: 0x10, InfoFlags: 1}
+	copy(n.InfoTitle[:63], syscall.StringToUTF16(title))
+	copy(n.Info[:255], syscall.StringToUTF16(text))
+	pShellNotifyIcon.Call(1, uintptr(unsafe.Pointer(&n)))
 }
 
 func (w *win) now() int64 { return time.Since(w.start).Milliseconds() }
@@ -451,6 +587,14 @@ func fullscreen() bool {
 	return mr.R > mr.L && wr.L <= mr.L && wr.T <= mr.T && wr.R >= mr.R && wr.B >= mr.B
 }
 
+func (w *win) excluded() bool {
+	if len(w.engine.cfg.Exclude) == 0 {
+		return false
+	}
+	h, _, _ := pGetForegroundWindow.Call()
+	return h != 0 && slices.Contains(w.engine.cfg.Exclude, exeOf(h))
+}
+
 func (w *win) input() (Input, bool) {
 	var p point
 	if r, _, _ := pGetCursorPos.Call(uintptr(unsafe.Pointer(&p))); r == 0 { // locked screen or UAC prompt
@@ -459,7 +603,7 @@ func (w *win) input() (Input, bool) {
 	now := w.now()
 	if now-w.fsAt >= 500 || w.fsAt == 0 {
 		w.fsAt = now
-		w.fsOn = w.engine.cfg.PauseFullscreen && fullscreen()
+		w.fsOn = w.engine.cfg.PauseFullscreen && fullscreen() || w.excluded()
 	}
 	ci := cursorInfo{Size: uint32(unsafe.Sizeof(cursorInfo{}))}
 	pGetCursorInfo.Call(uintptr(unsafe.Pointer(&ci)))
@@ -536,8 +680,7 @@ func (w *win) paint(now int64) {
 	pos, sz, src := point{int32(b.X0), int32(b.Y0)}, size{int32(b.W()), int32(b.H())}, point{}
 	blendFn := uint32(255<<16 | 1<<24)
 	pUpdateLayeredWindow.Call(w.overlay, 0, uintptr(unsafe.Pointer(&pos)), uintptr(unsafe.Pointer(&sz)), w.dc, uintptr(unsafe.Pointer(&src)), 0, uintptr(unsafe.Pointer(&blendFn)), 2)
-	if !w.shown || now-w.topAt > 1000 {
-		w.topAt = now
+	if !w.shown { // once per effect: never fight other programs for the top
 		const noSize, noMove, noActivate, showWindow = 1, 2, 0x10, 0x40
 		pSetWindowPos.Call(w.overlay, ^uintptr(0), 0, 0, 0, 0, noSize|noMove|noActivate|showWindow)
 		w.shown = true
@@ -611,9 +754,7 @@ func (w *win) menu() {
 	case menuOpen:
 		w.openUI()
 	case menuToggle:
-		if err := w.app.update(func(c *Config) { c.Enabled = !c.Enabled }); err != nil {
-			alert(err.Error())
-		}
+		w.toggle()
 	case menuQuit:
 		pDestroyWindow.Call(h)
 	}
@@ -647,6 +788,11 @@ func (w *win) wndProc(h, m, wp, lp uintptr) uintptr {
 			w.fsAt = 0
 			w.setTimer(15)
 		}
+		return 0
+	case wmSetHotkey:
+		return w.bindHotkey(wp, lp)
+	case wmHotkey:
+		w.toggle()
 		return 0
 	case wmOpen:
 		w.openUI()
@@ -742,6 +888,10 @@ func (w *win) run(startup bool) error {
 	if err := w.app.listen("127.0.0.1:0"); err != nil {
 		return err
 	}
+	if mods, vk, _, err := parseHotkey(w.app.config().Hotkey); err == nil && w.bindHotkey(uintptr(mods), uintptr(vk)) == 0 {
+		w.app.warn("اختصار الكيبورد " + w.app.config().Hotkey + " مستخدم من برنامج ثاني. اختار غيره من قسم التشغيل.")
+	}
+	go w.app.background()
 	if !startup {
 		w.openUI()
 	}
@@ -767,6 +917,7 @@ func main() {
 	if err == syscall.ERROR_ALREADY_EXISTS {
 		if !startup {
 			if h, _, _ := pFindWindow.Call(uintptr(unsafe.Pointer(u16(className))), uintptr(unsafe.Pointer(u16("Autohot.x")))); h != 0 {
+				pAllowSetForeground.Call(0xFFFFFFFF) // lets the running copy come to the front
 				pPostMessage.Call(h, wmOpen, 0, 0)
 			}
 		}

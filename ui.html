@@ -63,6 +63,8 @@ h2{font-size:19px;margin:0 0 10px;color:var(--a)}
 select{width:100%;min-height:40px;background:#16203c;color:var(--ink);border:1px solid #38497a;border-radius:4px;font:inherit;font-size:15px;padding:0 8px}
 .ico{all:unset;cursor:pointer;display:grid;place-items:center;height:40px;background:#16203c;border:1px solid #38497a;border-radius:4px}.ico[disabled]{opacity:.35;cursor:default}.ico svg{width:18px;height:18px;fill:var(--ink)}
 .mine{border-top:1px solid var(--line);padding-top:10px}.mine b{flex:1;font-weight:600}.mine b small{font-weight:400}
+#hotkey,#exe{min-height:40px;background:#16203c;color:var(--ink);border:1px solid #38497a;border-radius:4px;font:inherit;padding:0 10px;text-align:center;width:150px}#exe{flex:1;min-width:0;text-align:left}#hotkey:focus{outline:2px solid var(--a);outline-offset:2px;cursor:pointer}
+.plain{list-style:none;margin:6px 0;padding:0}.plain li{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:8px;align-items:center;padding:4px 0;overflow-wrap:anywhere}
 #mine{list-style:none;margin:6px 0 0;padding:0}#mine li{display:grid;grid-template-columns:minmax(0,1fr) 44px 44px;gap:8px;align-items:center;padding:4px 0;overflow-wrap:anywhere}
 .warn{border:1px solid var(--gold2);background:#2a1f08;color:#ffe3a3;padding:12px 16px;margin:0 0 16px}
 [hidden]{display:none!important}
@@ -80,11 +82,13 @@ footer p{margin:0;margin-inline-end:auto;color:var(--dim);font-size:14px}
 <button class="btn teal" id="power" aria-pressed="false"><span>جاري التحميل…</span></button></header>
 <div class="warn" id="old" hidden>سكريبت مؤثرات قديم شغال هسه، فراح تطلع المؤثرات مرتين. أغلقه من أيقونته يم الساعة، وشيله من مجلد بدء التشغيل.</div>
 <div class="warn" id="notice" hidden></div>
+<div class="warn row" id="upd" hidden><span style="flex:1"></span><a class="btn gold" href="https://github.com/tara44x-code/Autohot.x/raw/main/download/Autohot.x.zip" target="_blank" rel="noopener noreferrer"><span>نزّل النسخة الجديدة</span></a></div>
 <main class="grid">
 <section class="blue wide"><h2>مكتبة البكجات</h2>
 <div id="drop"><p>ضيف ملف ZIP بيه مؤشرات أو مؤثرات أو أصوات. اختاره، أو اسحبه وافلته هنا. والأصوات وحدها تكدر تسحبها هم.</p><button class="btn blue" id="add"><span>ضيف ملف ZIP</span></button><input type="file" id="file" accept=".zip,application/zip" hidden></div>
 <div id="packs"></div>
-<div class="acts" style="margin-top:14px"><button class="btn violet" id="restore"><span>رجّع مؤشرات النظام</span></button></div></section>
+<div class="acts" style="margin-top:14px"><button class="btn violet" id="restore"><span>رجّع مؤشرات النظام</span></button></div>
+<div class="row" style="margin-top:12px"><label for="daily">بكج مختلف كل يوم<small id="dailynote">يبدل للبكج اللي بعده مرة باليوم</small></label><input class="sw" type="checkbox" id="daily"></div></section>
 <section class="teal wide"><h2>حجم المؤشر</h2>
 <div class="sl" style="margin:0"><label for="pointer">حجم مؤشر الماوس بكل وندوز</label><output for="pointer"></output><input type="range" id="pointer" min="32" max="256" step="16" data-u=" بكسل"></div>
 <p class="note">32 هو حجم وندوز العادي. الأحجام الكبيرة ممكن تطلع أقل وضوحاً إذا صور البكج صغيرة.</p></section>
@@ -107,7 +111,15 @@ footer p{margin:0;margin-inline-end:auto;color:var(--dim);font-size:14px}
 <div class="sl"><label for="sleepSize">الحجم</label><output for="sleepSize"></output><input type="range" id="sleepSize" min="50" max="200" step="10" data-u="%"></div></div></section>
 <section class="blue"><h2>التشغيل</h2>
 <div class="row"><label for="autostart">يشتغل مع وندوز<small>يبدأ بهدوء يم الساعة بدون ما يفتح هاي الشاشة</small></label><input class="sw" type="checkbox" id="autostart"></div>
-<div class="row"><label for="pauseFullscreen">يوكف بملء الشاشة<small>للألعاب والأفلام</small></label><input class="sw" type="checkbox" id="pauseFullscreen"></div></section>
+<div class="row"><label for="pauseFullscreen">يوكف بملء الشاشة<small>للألعاب والأفلام</small></label><input class="sw" type="checkbox" id="pauseFullscreen"></div>
+<div class="row"><label for="hotkey">اختصار يشغل المؤثرات ويطفيها<small>اختياري ومطفي. اضغط المربع واضغط مثلاً Ctrl+Alt+M. زر Backspace يمسحه</small></label><input id="hotkey" readonly dir="ltr" placeholder="بدون"></div>
+<div class="row"><label for="updates">نبهني إذا نزلت نسخة جديدة<small>يتصل بـ GitHub مرة باليوم، وما يرسل أي معلومات عنك</small></label><input class="sw" type="checkbox" id="updates"></div>
+<div class="acts"><button class="btn blue" id="check"><span>افحص التحديث هسه</span></button></div></section>
+<section class="red wide"><h2>برامج ما تطلع بيها المؤثرات</h2>
+<p class="note">إذا كان البرنامج قدامك، توكف المؤثرات والأصوات. شكل المؤشر يبقى.</p>
+<ul id="excl" class="plain"></ul>
+<div class="row"><select id="apps" aria-label="البرامج المفتوحة هسه"><option value="">اختار من البرامج المفتوحة</option></select></div>
+<div class="row"><input id="exe" dir="ltr" placeholder="photoshop.exe" aria-label="اسم البرنامج"><button class="btn red" id="addexe"><span>ضيف</span></button></div></section>
 </main>
 <footer><p>تكدر تغلق هاي الشاشة والبرنامج يبقى شغال يم الساعة. الإصدار <span id="ver"></span></p>
 <button class="btn gold" id="reset"><span>الإعدادات الافتراضية</span></button><button class="btn red" id="quit"><span>خروج</span></button></footer>
@@ -115,12 +127,13 @@ footer p{margin:0;margin-inline-end:auto;color:var(--dim);font-size:14px}
 <script>
 "use strict";
 const $=i=>document.getElementById(i),token=location.hash.slice(1);let S=null,tt=0,gone=false,drag=false,shown="";
-const checks=["trail","onlyArrow","follow","sleep","sound","pauseFullscreen"],ranges=["trailSize","spacing","clickSize","sleepAfter","sleepSize","volume"];
+const checks=["trail","onlyArrow","follow","sleep","sound","pauseFullscreen","daily","updates"],ranges=["trailSize","spacing","clickSize","sleepAfter","sleepSize","volume"];
 const J=[["left","كليك يسار"],["right","كليك يمين"],["middle","كليك الوسط"],["sleep","عند ترك الماوس"]];
 function el(t,p,...k){const e=document.createElement(t);for(const[a,v]of Object.entries(p||{}))a in e&&a!=="list"?e[a]=v:e.setAttribute(a,v);e.append(...k);return e}
 function toast(m,bad,stay){const t=$("toast");t.textContent=m;t.className=bad?"on bad":"on";clearTimeout(tt);if(!stay)tt=setTimeout(()=>t.className=bad?"bad":"",bad?7000:2200)}
 async function api(p,body,raw){let r;try{r=await fetch("/api/"+p,{method:body===undefined?"GET":"POST",headers:{"X-Token":token},body:body===undefined?undefined:body instanceof Blob||body instanceof ArrayBuffer?body:JSON.stringify(body)})}catch{throw Error("البرنامج مو شغال. افتحه من جديد.")}
  if(r.status===403)throw Error("هاي الشاشة قديمة. افتح الإعدادات من الأيقونة يم الساعة.");if(raw&&r.ok)return r.arrayBuffer();const j=await r.json();if(!r.ok)throw Error(j.error);return j}
+const TRASH='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h12l-1 14H7zM9 3h6l1 2h4v2H4V5h4z"/></svg>';
 let chain=Promise.resolve();
 function queue(f){const p=chain.then(async()=>{try{return await f()}catch(e){toast(e.message,true);if(S){shown="";show(S)}}});chain=p;return p}
 const send=(p,body,ok)=>queue(async()=>{show(await api(p,body));if(ok)toast(ok)});
@@ -139,7 +152,10 @@ function show(s){S=s;const c=s.config;
  for(const k of checks)$(k).checked=c[k];for(const k of ranges){if(!drag)$(k).value=c[k];label($(k))}
  for(const d of document.querySelectorAll("[data-need]"))d.classList.toggle("off",!c[d.dataset.need]);
  $("autostart").checked=s.autostart;$("power").setAttribute("aria-pressed",c.enabled);$("power").firstChild.textContent=c.enabled?"المؤثرات شغالة":"المؤثرات واكفة";
- $("old").hidden=!s.oldScript;$("notice").hidden=!s.notice;$("notice").textContent=s.notice;$("ver").textContent=`${s.version} (${s.bits} بت)`;
+ $("old").hidden=!s.oldScript;$("notice").hidden=!s.notice;$("notice").textContent=s.notice;$("hotkey").value=c.hotkey;$("upd").hidden=!s.update;$("upd").firstChild.textContent=`الإصدار ${s.update} متوفر. نزله، وأغلق هذا البرنامج، وافتح الجديد.`;
+ $("dailynote").textContent=s.packs.length<2?"يحتاج بكجين أو أكثر بالمكتبة":"يبدل للبكج اللي بعده مرة باليوم";
+ $("excl").replaceChildren(...(c.exclude.length?c.exclude.map(x=>{const d=el("button",{className:"ico"});d.setAttribute("aria-label","احذف "+x);d.innerHTML=TRASH;d.onclick=()=>send("config",{exclude:S.config.exclude.filter(y=>y!==x)},"انحذف");return el("li",{},el("bdi",{},x),d)}):[el("li",{className:"note"},"ماكو برامج مستثناة")]));
+ $("ver").textContent=`${s.version} (${s.bits} بت)`;
  if(!drag)$("pointer").value=s.pointer;label($("pointer"));
  const key=JSON.stringify([s.packs,s.current,s.mine,c.effects,c.cursors]);if(key===shown)return;shown=key;lib(s);fx(s.current);convert()}
 function lib(s){const c=s.config;if(!s.packs.length)return $("packs").replaceChildren(el("p",{className:"note"},"ما عندك بكجات بعد. ضيف أول ملف ZIP حتى تشتغل المؤثرات."));$("packs").replaceChildren(...s.packs.map(p=>{const nc=Object.keys(p.cursors).length,cur=c.cursors===p.id||c.effects===p.id;
@@ -156,7 +172,7 @@ function pick(groups,val,none,lab,on){const s=el("select",{},el("option",{value:
 function fx(p){const id=p.id,good=p.sounds.filter(x=>x.ready);
  $("jobs").replaceChildren(...J.map(([k,n])=>{const b=el("button",{className:"ico",disabled:!p.audio[k],title:"اسمع الصوت"});b.setAttribute("aria-label","اسمع صوت "+n);b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>';b.onclick=()=>queue(()=>api("play",{id,sound:p.audio[k]}));
   return el("div",{className:"job"},sprite(id,p.seqs.find(q=>q.id===p.click[k])),el("b",{},n),el("div",{},pick([["مؤثرات البكج",p.seqs]],p.click[k],"بدون مؤثر","مؤثر "+n,v=>send("edit",{id,click:{[k]:v}},"انحفظ")),pick([["أصوات البكج",good],["أصواتي",S.mine]],p.audio[k],"بدون صوت","صوت "+n,v=>send("edit",{id,audio:{[k]:v}},"انحفظ")),b))}));
- $("mine").replaceChildren(...S.mine.map(x=>{const a=el("button",{className:"ico"}),d=el("button",{className:"ico"});a.setAttribute("aria-label","اسمع "+x.name);d.setAttribute("aria-label","احذف "+x.name);a.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>';d.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h12l-1 14H7zM9 3h6l1 2h4v2H4V5h4z"/></svg>';
+ $("mine").replaceChildren(...S.mine.map(x=>{const a=el("button",{className:"ico"}),d=el("button",{className:"ico"});a.setAttribute("aria-label","اسمع "+x.name);d.setAttribute("aria-label","احذف "+x.name);a.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>';d.innerHTML=TRASH;
   a.onclick=()=>queue(()=>api("play",{id,sound:x.id}));d.onclick=()=>confirm(`تحذف الصوت "${x.name}"؟`)&&send("unmine",{sound:x.id},"انحذف الصوت");return el("li",{},el("bdi",{},x.name),a,d)}));
  $("tiles").replaceChildren(...(p.seqs.length?[]:[el("p",{className:"note",style:"grid-column:1/-1"},"ماكو أشكال. شغّل بكج بيه مؤثرات.")]),...p.seqs.map(q=>{const on=p.trail.includes(q.id),t=el("button",{className:"tile"},sprite(id,q),q.name);t.setAttribute("aria-pressed",on);t.onclick=()=>send("edit",{id,trail:on?p.trail.filter(x=>x!==q.id):[...p.trail,q.id]},"انحفظ");return t}));
  $("followrow").hidden=!p.follow.length;}
@@ -183,7 +199,21 @@ $("autostart").onchange=e=>send("autostart",{on:e.target.checked},e.target.check
 $("power").onclick=()=>S&&send("config",{enabled:!S.config.enabled});
 $("reset").onclick=()=>S&&confirm("ترجع الأحجام والخيارات للافتراضي؟ البكجات تبقى.")&&send("config",S.defaults,"رجعت الإعدادات الافتراضية");
 $("restore").onclick=e=>busy(e.currentTarget,send("restore",{},"رجعت مؤشرات النظام"));
-$("quit").onclick=()=>queue(async()=>{await api("quit",{});gone=true;document.body.textContent="انغلق البرنامج. تكدر تغلق هاي الشاشة."});
+$("quit").onclick=()=>queue(async()=>{await api("quit",{});bye("انغلق البرنامج. تكدر تغلق هاي الشاشة.")});
 function refresh(){if(!gone&&!drag&&!converting)queue(async()=>show(await api("state")))}
 refresh();addEventListener("focus",refresh);
+function bye(m){gone=true;document.title="مغلق";document.body.textContent=m;window.close()}
+// An open line to the program: a newer settings window closes this one.
+async function live(){let miss=0;while(!gone){try{const r=await fetch("/api/live",{headers:{"X-Token":token}});if(r.status===403)return bye("هاي الشاشة قديمة. افتح الإعدادات من الأيقونة يم الساعة.");miss=0;
+ const d=r.body.pipeThrough(new TextDecoderStream).getReader();for(let b="";;){const x=await d.read();if(x.done)break;b+=x.value;let i;while((i=b.indexOf("\n"))>=0){const m=b.slice(0,i);b=b.slice(i+1);if(m==="close")return bye("الإعدادات انفتحت بنافذة ثانية.");if(m==="state")refresh()}}}catch{if(++miss>2)return gone||bye("انغلق البرنامج. تكدر تغلق هاي الشاشة.")}
+ await new Promise(r=>setTimeout(r,700))}}
+live();
+$("hotkey").onkeydown=e=>{if(e.key==="Tab")return;e.preventDefault();if(e.repeat)return;if(e.code==="Backspace"||e.code==="Delete")return send("hotkey",{combo:""},"انمسح الاختصار");
+ const k=(/^(?:Key|Digit)(.)$/.exec(e.code)||/^(F\d+)$/.exec(e.code)||[])[1],p=[e.ctrlKey&&"Ctrl",e.altKey&&"Alt",e.shiftKey&&"Shift",e.metaKey&&"Win"].filter(Boolean);if(!k){$("hotkey").value=p.length?p.join("+")+"+…":S.config.hotkey;return}send("hotkey",{combo:[...p,k].join("+")},"انحفظ الاختصار")};
+$("hotkey").onblur=()=>{if(S)$("hotkey").value=S.config.hotkey};
+$("check").onclick=e=>busy(e.currentTarget,queue(async()=>{show(await api("update",{}));toast(S.update?"اكو نسخة جديدة":"عندك أحدث نسخة")}));
+const exclude=x=>send("config",{exclude:[...S.config.exclude,x]},"انضاف");
+$("addexe").onclick=()=>{const v=$("exe").value.trim();if(!v)return toast("اكتب اسم البرنامج أول",true);exclude(v).then(()=>$("exe").value="")};$("exe").onkeydown=e=>{if(e.key==="Enter")$("addexe").click()};
+let listed=0;async function apps(){if(Date.now()-listed<1500)return;listed=Date.now();try{const l=await api("apps");$("apps").replaceChildren(el("option",{value:""},"اختار من البرامج المفتوحة"),...l.map(a=>el("option",{value:a.exe},a.title.slice(0,60)+" ("+a.exe+")")))}catch{}}
+apps();addEventListener("focus",apps);$("apps").onchange=e=>{const v=e.target.value;if(v)exclude(v);e.target.value=""};
 </script></body></html>

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -24,6 +26,12 @@ type Config struct {
 	SleepSize  int  `json:"sleepSize"`
 	SleepAfter int  `json:"sleepAfter"` // seconds
 
+	Hotkey    string   `json:"hotkey"` // switches the effects on and off
+	Updates   bool     `json:"updates"`
+	Daily     bool     `json:"daily"`
+	DailyDate string   `json:"dailyDate"`
+	Exclude   []string `json:"exclude"` // exe names in which the effects rest
+
 	Sound  bool `json:"sound"`
 	Volume int  `json:"volume"` // percent
 }
@@ -31,7 +39,20 @@ type Config struct {
 func defaultConfig() Config {
 	return Config{Enabled: true, PauseFullscreen: true, Effects: builtinID,
 		Trail: true, OnlyArrow: true, TrailSize: 100, Spacing: 14, ClickSize: 100,
-		Follow: true, Sleep: true, SleepSize: 100, SleepAfter: 4, Sound: true, Volume: 60}
+		Follow: true, Sleep: true, SleepSize: 100, SleepAfter: 4, Sound: true, Volume: 60, Exclude: []string{}}
+}
+
+// exeName reduces "C:\Games\Foo.EXE" or "foo" to "foo.exe".
+func exeName(s string) string {
+	s = strings.ToLower(strings.Trim(strings.TrimSpace(s), `"`))
+	s = strings.TrimSpace(s[strings.LastIndexAny(s, `\/`)+1:])
+	if s == "" || len(s) > 120 || strings.ContainsAny(s, `<>:"|?*`) {
+		return ""
+	}
+	if !strings.HasSuffix(s, ".exe") {
+		s += ".exe"
+	}
+	return s
 }
 
 func clamp(v, lo, hi int) int { return min(max(v, lo), hi) }
@@ -43,6 +64,13 @@ func (c *Config) normalize() {
 	c.Spacing = clamp(c.Spacing, 6, 60)
 	c.SleepAfter = clamp(c.SleepAfter, 2, 120)
 	c.Volume = clamp(c.Volume, 0, 100)
+	seen := []string{}
+	for _, e := range c.Exclude {
+		if e = exeName(e); e != "" && !slices.Contains(seen, e) && len(seen) < 50 {
+			seen = append(seen, e)
+		}
+	}
+	c.Exclude = seen
 	if c.Effects == "" {
 		c.Effects = builtinID
 	}

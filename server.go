@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const version = "1.2"
+const version = "1.3"
 
 //go:embed ui.html
 var uiHTML []byte
@@ -37,12 +37,22 @@ type platform interface {
 	OldScriptRunning() bool
 	PointerSize() int // pixels, 32 is the Windows default
 	SetPointerSize(px int) error
+	SetHotkey(combo string) error // "" removes it
+	Apps() []AppInfo              // programs with a window open now
+	Notify(title, text string)
 	Changed(c Config, fx *FX)
 	Play(pcm []byte)
 	Quit()
 }
 
+type AppInfo struct {
+	Exe   string `json:"exe"`
+	Title string `json:"title"`
+}
+
 type app struct {
+	pages  pages
+	latest string // newest version seen online
 	p      platform
 	path   string
 	lib    library
@@ -99,6 +109,12 @@ func (a *app) effects(c *Config) (*FX, error) {
 	return fx, err
 }
 
+func (a *app) warn(s string) {
+	a.mu.Lock()
+	a.notice = s
+	a.mu.Unlock()
+}
+
 func (a *app) config() Config {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -142,7 +158,33 @@ func (a *app) listen(addr string) error {
 // The token sits after '#', so browsers never put it in a request or referrer.
 func (a *app) url() string { return "http://" + a.host + "/#" + a.token }
 
+func (a *app) allowed(r *http.Request) bool {
+	return subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Token")), []byte(a.token)) == 1
+}
+
+// use switches to a pack; a.mu must be held.
+func (a *app) use(id string) error {
+	p, err := a.lib.get(id)
+	if err != nil {
+		return err
+	}
+	if len(p.Cursors) > 0 {
+		if err := a.p.ApplyCursors(a.lib.path(p.ID), p); err != nil {
+			return err
+		}
+	}
+	return a.apply(func(c *Config) {
+		if len(p.Cursors) > 0 {
+			c.Cursors = p.ID
+		}
+		if p.hasEffects() {
+			c.Effects = p.ID
+		}
+	})
+}
+
 type request struct {
+	Combo string            `json:"combo"`
 	ID    string            `json:"id"`
 	On    *bool             `json:"on"`
 	Sound string            `json:"sound"`
@@ -191,7 +233,7 @@ func (a *app) handler() http.Handler {
 
 	api := func(pat string, limit int64, f func(r *http.Request) (any, error)) {
 		mux.HandleFunc(pat, func(w http.ResponseWriter, r *http.Request) {
-			if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Token")), []byte(a.token)) != 1 {
+			if !a.allowed(r) {
 				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}
@@ -217,7 +259,11 @@ func (a *app) handler() http.Handler {
 		if err != nil {
 			cur = builtinPack()
 		}
-		return map[string]any{"current": cur, "mine": a.lib.mine(), "pointer": a.p.PointerSize(), "config": a.cfg, "defaults": defaultConfig(), "packs": a.lib.list(), "autostart": a.p.Autostart(),
+		update := ""
+		if newer(a.latest, version) {
+			update = a.latest
+		}
+		return map[string]any{"update": update, "current": cur, "mine": a.lib.mine(), "pointer": a.p.PointerSize(), "config": a.cfg, "defaults": defaultConfig(), "packs": a.lib.list(), "autostart": a.p.Autostart(),
 			"oldScript": a.p.OldScriptRunning(), "version": version, "bits": strconv.IntSize, "notice": a.notice}, nil
 	}
 	const small = 64 << 10
@@ -242,11 +288,15 @@ func (a *app) handler() http.Handler {
 		a.mu.Lock()
 		c := a.cfg
 		a.mu.Unlock()
-		packs := [2]string{c.Effects, c.Cursors}
+		keep := c
 		if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
 			return nil, errBad
 		}
-		c.Effects, c.Cursors = packs[0], packs[1] // packs change only through "use"
+		// These change only through their own calls.
+		c.Effects, c.Cursors, c.Hotkey, c.DailyDate = keep.Effects, keep.Cursors, keep.Hotkey, keep.DailyDate
+		if c.Daily != keep.Daily {
+			c.DailyDate = "" // start counting from today
+		}
 		if err := a.update(func(x *Config) { *x = c }); err != nil {
 			return nil, err
 		}
@@ -258,24 +308,34 @@ func (a *app) handler() http.Handler {
 		}
 		return a.p.SetAutostart(*q.On)
 	})
-	post("use", func(q *request) error {
-		p, err := a.lib.get(q.ID)
-		if err != nil {
-			return err
-		}
-		if len(p.Cursors) > 0 {
-			if err := a.p.ApplyCursors(a.lib.path(p.ID), p); err != nil {
+	post("use", func(q *request) error { return a.use(q.ID) })
+	post("hotkey", func(q *request) error {
+		name := ""
+		if q.Combo != "" {
+			var err error
+			if _, _, name, err = parseHotkey(q.Combo); err != nil {
 				return err
 			}
 		}
-		return a.apply(func(c *Config) {
-			if len(p.Cursors) > 0 {
-				c.Cursors = p.ID
-			}
-			if p.hasEffects() {
-				c.Effects = p.ID
-			}
-		})
+		if err := a.p.SetHotkey(name); err != nil {
+			_ = a.p.SetHotkey(a.cfg.Hotkey)
+			return err
+		}
+		return a.apply(func(c *Config) { c.Hotkey = name })
+	})
+	api("GET /api/apps", small, func(*http.Request) (any, error) { return a.p.Apps(), nil })
+	api("POST /api/update", small, func(*http.Request) (any, error) {
+		if err := a.checkUpdate(); err != nil {
+			return nil, err
+		}
+		return state()
+	})
+	mux.HandleFunc("GET /api/live", func(w http.ResponseWriter, r *http.Request) {
+		if !a.allowed(r) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		a.pages.serve(w, r)
 	})
 	post("pointer", func(q *request) error {
 		if q.Size < 32 || q.Size > 256 {
