@@ -6,7 +6,6 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-	"image/png"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -22,12 +21,24 @@ func eng(t testing.TB, f func(*Config)) *Engine {
 	if f != nil {
 		f(&c)
 	}
-	fx, err := library{t.TempDir()}.load(c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return newEngine(c, fx)
+	return newEngine(c, sampleFX(c))
 }
+
+// sampleFX stands in for an imported pack.
+func sampleFX(c Config) *FX {
+	mk := func(n, side, percent int, ms float64) *Anim {
+		a := &Anim{ms: ms, lift: 1}
+		for i := 0; i < n; i++ {
+			img := image.NewNRGBA(image.Rect(0, 0, side, side))
+			draw.Draw(img, image.Rect(side/4, side/4, side, side), image.NewUniform(color.NRGBA{200, uint8(i * 5), 40, uint8(255 - i*4)}), image.Point{}, draw.Src)
+			a.frames = append(a.frames, spriteFrom(img).scale(side*percent/100, side*percent/100))
+		}
+		return a
+	}
+	return &FX{Trail: []*Anim{mk(12, 44, c.TrailSize, 38), mk(12, 40, c.TrailSize, 38)}, Audio: map[string][]byte{},
+		Click: map[string]*Anim{"left": mk(16, 104, c.ClickSize, 32), "right": mk(16, 112, c.ClickSize, 32), "middle": mk(16, 104, c.ClickSize, 35), "sleep": mk(48, 58, c.SleepSize, 30)}}
+}
+
 func in(now int64, x, y int) Input { return Input{Now: now, X: x, Y: y, Arrow: true, Screen: scr} }
 func sweep(e *Engine, n int) int64 {
 	var now int64
@@ -174,11 +185,47 @@ func TestRenderStaysInBuffer(t *testing.T) {
 }
 
 func TestScale(t *testing.T) {
+	src := sampleFX(defaultConfig()).Click["left"].frames[0]
 	for _, pc := range []int{50, 70, 100, 150, 200} {
-		s, err := loadSprite(library{}.frames(builtinID), "bonk/07.png", pc)
-		if err != nil || s.w != 104*pc/100 || len(s.pix) != s.w*s.h*4 {
-			t.Fatal(pc, err, s.w)
+		s := src.scale(104*pc/100, 104*pc/100)
+		if m := s.pix[(s.h*3/4*s.w+s.w*3/4)*4:]; len(s.pix) != s.w*s.h*4 || m[3] != 255 || m[2] != 200 || s.pix[3] != 0 {
+			t.Fatal(pc, m[:4])
 		}
+	}
+}
+
+func TestMine(t *testing.T) {
+	l := library{filepath.Join(t.TempDir(), "packs")}
+	head := "RIFF\x00\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x02\x00\x44\xac\x00\x00\x10\xb1\x02\x00\x04\x00\x10\x00data\x08\x00\x00\x00"
+	wav := []byte(head + "\x00\x40\x00\x40\x00\x40\x00\x40")
+	if _, err := l.addMine("x", []byte("no")); err == nil {
+		t.Fatal("junk accepted")
+	}
+	a, err := l.addMine("رنة", wav)
+	b, err2 := l.addMine("  ", wav)
+	if err != nil || err2 != nil || a.ID != "u1" || b.ID != "u2" || b.Name != "صوت" {
+		t.Fatal(a, b, err, err2)
+	}
+	for _, id := range []string{builtinID, imp(t, l, "loose.zip")[0].ID} { // own sounds work with and without a pack
+		p, _ := l.get(id)
+		p.Audio["left"] = "u1"
+		if err := l.save(p); err != nil {
+			t.Fatal(err)
+		}
+		c := defaultConfig()
+		c.Effects = id
+		if fx, err := l.load(c); err != nil || len(fx.Audio["left"]) != 8 {
+			t.Fatal(id, err)
+		}
+	}
+	if err := l.removeMine("u1"); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := l.get(builtinID); p.Audio["left"] != "" || len(l.mine()) != 1 {
+		t.Fatal("deleted sound still used")
+	}
+	if l.removeMine("../x") == nil {
+		t.Fatal("bad id")
 	}
 }
 
@@ -413,7 +460,8 @@ func TestServerLocked(t *testing.T) {
 		{"POST", "/api/config", a.host, a.token, `{"follow":false,"clickSize":900,"effects":"../x"}`, 200},
 		{"POST", "/api/use", a.host, a.token, `{"id":"../../x"}`, 400}, {"POST", "/api/delete", a.host, a.token, `{"id":"builtin"}`, 400},
 		{"POST", "/api/delete", a.host, a.token, `{"id":".."}`, 400},
-		{"GET", "/pack/builtin/fx/bonk/01.png", a.host, "", "", 200}, {"GET", "/pack/builtin/fx/bonk/../../x.png", a.host, "", "", 307},
+		{"GET", "/pack/builtin/fx/bonk/01.png", a.host, "", "", 404}, {"POST", "/api/pointer", a.host, a.token, `{"size":9999}`, 400}, {"POST", "/api/pointer", a.host, a.token, `{"size":70}`, 200},
+		{"POST", "/api/mine", a.host, "bad", "x", 403}, {"POST", "/api/unmine", a.host, a.token, `{"sound":"../a"}`, 400},
 		{"GET", "/pack/aaaaaaaaaaaa/shot/pack.json", a.host, "", "", 404}, {"GET", "/pack/..%2f..%2f/fx/a/01.png", a.host, "", "", 404},
 	} {
 		if w := do(x.m, x.p, x.h, x.tok, x.b); w.Code != x.code {
@@ -423,39 +471,6 @@ func TestServerLocked(t *testing.T) {
 	if c := a.config(); c.Follow || !c.Trail || c.ClickSize != 200 || c.Effects != builtinID {
 		t.Error("partial update", c)
 	}
-}
-
-// Writes a picture of real engine output for a human to look at.
-func TestPicture(t *testing.T) {
-	out := os.Getenv("FX_PICTURE")
-	if out == "" {
-		t.Skip()
-	}
-	e := eng(t, func(c *Config) { c.Sleep = true; c.SleepAfter = 2 })
-	now := sweep(e, 60)
-	e.Click("left", 200, 120, now-190)
-	e.Click("right", 420, 120, now-190)
-	e.Click("middle", 620, 120, now-210)
-	img := image.NewRGBA(image.Rect(0, 0, 800, 520))
-	draw.Draw(img, img.Bounds(), image.NewUniform(color.RGBA{70, 90, 120, 255}), image.Point{}, draw.Src)
-	draw.Draw(img, image.Rect(400, 0, 800, 520), image.NewUniform(color.RGBA{240, 240, 240, 255}), image.Point{}, draw.Src)
-	put := func(now int64) {
-		b := e.Bounds(now)
-		buf := make([]byte, b.W()*b.H()*4)
-		e.Render(now, buf, b.W()*4, b)
-		for i := 0; i < len(buf); i += 4 {
-			buf[i], buf[i+2] = buf[i+2], buf[i]
-		}
-		draw.Draw(img, image.Rect(b.X0, b.Y0, b.X1, b.Y1), &image.RGBA{Pix: buf, Stride: b.W() * 4, Rect: image.Rect(0, 0, b.W(), b.H())}, image.Point{}, draw.Over)
-	}
-	put(now)
-	for i := int64(1); i < 200; i++ {
-		e.Tick(in(now+i*30, 360, 430))
-	}
-	put(now + 6000)
-	f, _ := os.Create(out)
-	_ = png.Encode(f, img)
-	f.Close()
 }
 
 func BenchmarkFrame(b *testing.B) {

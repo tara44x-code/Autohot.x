@@ -62,6 +62,8 @@ h2{font-size:19px;margin:0 0 10px;color:var(--a)}
 .job div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px;gap:8px}
 select{width:100%;min-height:40px;background:#16203c;color:var(--ink);border:1px solid #38497a;border-radius:4px;font:inherit;font-size:15px;padding:0 8px}
 .ico{all:unset;cursor:pointer;display:grid;place-items:center;height:40px;background:#16203c;border:1px solid #38497a;border-radius:4px}.ico[disabled]{opacity:.35;cursor:default}.ico svg{width:18px;height:18px;fill:var(--ink)}
+.mine{border-top:1px solid var(--line);padding-top:10px}.mine b{flex:1;font-weight:600}.mine b small{font-weight:400}
+#mine{list-style:none;margin:6px 0 0;padding:0}#mine li{display:grid;grid-template-columns:minmax(0,1fr) 44px 44px;gap:8px;align-items:center;padding:4px 0;overflow-wrap:anywhere}
 .warn{border:1px solid var(--gold2);background:#2a1f08;color:#ffe3a3;padding:12px 16px;margin:0 0 16px}
 [hidden]{display:none!important}
 #toast{position:fixed;bottom:18px;left:50%;transform:translate(-50%,90px);background:#fff;color:#0b1020;padding:10px 22px;font-weight:600;transition:transform .2s;max-width:90vw;visibility:hidden;z-index:9}
@@ -80,12 +82,16 @@ footer p{margin:0;margin-inline-end:auto;color:var(--dim);font-size:14px}
 <div class="warn" id="notice" hidden></div>
 <main class="grid">
 <section class="blue wide"><h2>مكتبة البكجات</h2>
-<div id="drop"><p>ضيف ملف ZIP بيه مؤشرات أو مؤثرات أو أصوات. اختاره، أو اسحبه وافلته هنا.</p><button class="btn blue" id="add"><span>ضيف ملف ZIP</span></button><input type="file" id="file" accept=".zip,application/zip" hidden></div>
+<div id="drop"><p>ضيف ملف ZIP بيه مؤشرات أو مؤثرات أو أصوات. اختاره، أو اسحبه وافلته هنا. والأصوات وحدها تكدر تسحبها هم.</p><button class="btn blue" id="add"><span>ضيف ملف ZIP</span></button><input type="file" id="file" accept=".zip,application/zip" hidden></div>
 <div id="packs"></div>
 <div class="acts" style="margin-top:14px"><button class="btn violet" id="restore"><span>رجّع مؤشرات النظام</span></button></div></section>
+<section class="teal wide"><h2>حجم المؤشر</h2>
+<div class="sl" style="margin:0"><label for="pointer">حجم مؤشر الماوس بكل وندوز</label><output for="pointer"></output><input type="range" id="pointer" min="32" max="256" step="16" data-u=" بكسل"></div>
+<p class="note">32 هو حجم وندوز العادي. الأحجام الكبيرة ممكن تطلع أقل وضوحاً إذا صور البكج صغيرة.</p></section>
 <section class="violet"><h2>النقر والأصوات</h2><div id="jobs"></div>
+<div class="mine"><div class="row"><b>أصواتي<small>تشتغل ويا أي بكج</small></b><button class="btn violet" id="addsnd"><span>ضيف صوت</span></button><input type="file" id="sndfile" accept="audio/*,.wav,.mp3,.ogg,.m4a,.aac,.flac,.opus" multiple hidden></div><ul id="mine"></ul></div>
 <div class="sl"><label for="clickSize">حجم مؤثرات النقر</label><output for="clickSize"></output><input type="range" id="clickSize" min="50" max="200" step="10" data-u="%"></div>
-<div class="row" style="margin-top:12px"><label for="sound">تشغيل الأصوات<small id="nosnd">هذا البكج ما بيه أصوات</small></label><input class="sw" type="checkbox" id="sound"></div>
+<div class="row" style="margin-top:12px"><label for="sound">تشغيل الأصوات</label><input class="sw" type="checkbox" id="sound"></div>
 <div class="sl" data-need="sound"><label for="volume">مستوى الصوت</label><output for="volume"></output><input type="range" id="volume" min="0" max="100" step="5" data-u="%"></div></section>
 <section class="gold"><h2>الأثر خلف الماوس</h2>
 <div class="row"><label for="trail">تشغيل الأثر</label><input class="sw" type="checkbox" id="trail"></div>
@@ -134,23 +140,26 @@ function show(s){S=s;const c=s.config;
  for(const d of document.querySelectorAll("[data-need]"))d.classList.toggle("off",!c[d.dataset.need]);
  $("autostart").checked=s.autostart;$("power").setAttribute("aria-pressed",c.enabled);$("power").firstChild.textContent=c.enabled?"المؤثرات شغالة":"المؤثرات واكفة";
  $("old").hidden=!s.oldScript;$("notice").hidden=!s.notice;$("notice").textContent=s.notice;$("ver").textContent=`${s.version} (${s.bits} بت)`;
- const key=JSON.stringify([s.packs,c.effects,c.cursors]);if(key===shown)return;shown=key;lib(s);fx(s.packs.find(p=>p.id===c.effects)||s.packs[0]);convert()}
-function lib(s){const c=s.config;$("packs").replaceChildren(...s.packs.map(p=>{const nc=Object.keys(p.cursors).length,own=p.id!=="builtin",cur=c.cursors===p.id||c.effects===p.id;
+ if(!drag)$("pointer").value=s.pointer;label($("pointer"));
+ const key=JSON.stringify([s.packs,s.current,s.mine,c.effects,c.cursors]);if(key===shown)return;shown=key;lib(s);fx(s.current);convert()}
+function lib(s){const c=s.config;if(!s.packs.length)return $("packs").replaceChildren(el("p",{className:"note"},"ما عندك بكجات بعد. ضيف أول ملف ZIP حتى تشتغل المؤثرات."));$("packs").replaceChildren(...s.packs.map(p=>{const nc=Object.keys(p.cursors).length,cur=c.cursors===p.id||c.effects===p.id;
  const bits=[nc&&nc+" مؤشر",p.seqs.length&&p.seqs.length+" مؤثر",p.sounds.length&&p.sounds.length+" صوت"].filter(Boolean).join("، ");
- const use=el("button",{className:"btn blue"},el("span",{},"شغّل هذا البكج"));use.setAttribute("aria-pressed",cur);use.onclick=()=>busy(use,send("use",{id:p.id},"اشتغل: "+p.name));
+ const use=el("button",{className:"btn blue"},el("span",{},cur?"وقّف هذا البكج":"شغّل هذا البكج"));use.setAttribute("aria-pressed",cur);use.onclick=()=>busy(use,cur?send("stop",{},"وكف البكج"):send("use",{id:p.id},"اشتغل: "+p.name));
  const acts=el("div",{className:"acts"},use);
- if(own){const d=el("button",{className:"btn red"},el("span",{},"احذف"));d.onclick=()=>confirm(`تحذف "${p.name}" من البرنامج؟`)&&busy(d,send("delete",{id:p.id},"انحذف البكج"));acts.append(d)}
+ {const d=el("button",{className:"btn red"},el("span",{},"احذف"));d.onclick=()=>confirm(`تحذف "${p.name}" من البرنامج؟`)&&busy(d,send("delete",{id:p.id},"انحذف البكج"));acts.append(d)}
  const notes=[...p.notes,...p.sounds.filter(x=>x.bad).map(x=>"ما انقرا الصوت: "+x.name)];
  const card=el("div",{className:"pack"+(cur?" cur":"")},el("h3",{},el("bdi",{},p.name),el("small",{},bits)));
  if(p.shots.length)card.append(el("div",{className:"shots"},...p.shots.map(r=>el("img",{src:`/pack/${p.id}/shot/${r}.png`,alt:r,title:r,loading:"lazy"}))));
  else if(p.seqs.length)card.append(el("div",{className:"shots"},...p.seqs.slice(0,10).map(q=>el("img",{src:url(p.id,q.id,Math.ceil(q.n/2)),alt:q.name,title:q.name}))));
  if(notes.length)card.append(el("ul",{},...notes.map(n=>el("li",{},n))));card.append(acts);return card}))}
-function pick(list,val,none,lab,on){const s=el("select",{},el("option",{value:""},none),...list.map(x=>el("option",{value:x.id},x.name||x.id)));s.value=val||"";s.setAttribute("aria-label",lab);s.onchange=()=>on(s.value);return s}
+function pick(groups,val,none,lab,on){const s=el("select",{},el("option",{value:""},none),...groups.filter(g=>g[1].length).map(g=>el("optgroup",{label:g[0]},...g[1].map(x=>el("option",{value:x.id},x.name||x.id)))));s.value=val||"";s.setAttribute("aria-label",lab);s.onchange=()=>on(s.value);return s}
 function fx(p){const id=p.id,good=p.sounds.filter(x=>x.ready);
- $("jobs").replaceChildren(...J.map(([k,n])=>{const b=el("button",{className:"ico",disabled:!p.audio[k]||!good.length,title:"اسمع الصوت"});b.setAttribute("aria-label","اسمع صوت "+n);b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>';b.onclick=()=>queue(()=>api("play",{id,sound:p.audio[k]}));
-  return el("div",{className:"job"},sprite(id,p.seqs.find(q=>q.id===p.click[k])),el("b",{},n),el("div",{},pick(p.seqs,p.click[k],"بدون مؤثر","مؤثر "+n,v=>send("edit",{id,click:{[k]:v}},"انحفظ")),pick(good,p.audio[k],"بدون صوت","صوت "+n,v=>send("edit",{id,audio:{[k]:v}},"انحفظ")),b))}));
- $("tiles").replaceChildren(...p.seqs.map(q=>{const on=p.trail.includes(q.id),t=el("button",{className:"tile"},sprite(id,q),q.name);t.setAttribute("aria-pressed",on);t.onclick=()=>send("edit",{id,trail:on?p.trail.filter(x=>x!==q.id):[...p.trail,q.id]},"انحفظ");return t}));
- $("followrow").hidden=!p.follow.length;$("nosnd").hidden=!!p.sounds.length}
+ $("jobs").replaceChildren(...J.map(([k,n])=>{const b=el("button",{className:"ico",disabled:!p.audio[k],title:"اسمع الصوت"});b.setAttribute("aria-label","اسمع صوت "+n);b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>';b.onclick=()=>queue(()=>api("play",{id,sound:p.audio[k]}));
+  return el("div",{className:"job"},sprite(id,p.seqs.find(q=>q.id===p.click[k])),el("b",{},n),el("div",{},pick([["مؤثرات البكج",p.seqs]],p.click[k],"بدون مؤثر","مؤثر "+n,v=>send("edit",{id,click:{[k]:v}},"انحفظ")),pick([["أصوات البكج",good],["أصواتي",S.mine]],p.audio[k],"بدون صوت","صوت "+n,v=>send("edit",{id,audio:{[k]:v}},"انحفظ")),b))}));
+ $("mine").replaceChildren(...S.mine.map(x=>{const a=el("button",{className:"ico"}),d=el("button",{className:"ico"});a.setAttribute("aria-label","اسمع "+x.name);d.setAttribute("aria-label","احذف "+x.name);a.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>';d.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h12l-1 14H7zM9 3h6l1 2h4v2H4V5h4z"/></svg>';
+  a.onclick=()=>queue(()=>api("play",{id,sound:x.id}));d.onclick=()=>confirm(`تحذف الصوت "${x.name}"؟`)&&send("unmine",{sound:x.id},"انحذف الصوت");return el("li",{},el("bdi",{},x.name),a,d)}));
+ $("tiles").replaceChildren(...(p.seqs.length?[]:[el("p",{className:"note",style:"grid-column:1/-1"},"ماكو أشكال. شغّل بكج بيه مؤثرات.")]),...p.seqs.map(q=>{const on=p.trail.includes(q.id),t=el("button",{className:"tile"},sprite(id,q),q.name);t.setAttribute("aria-pressed",on);t.onclick=()=>send("edit",{id,trail:on?p.trail.filter(x=>x!==q.id):[...p.trail,q.id]},"انحفظ");return t}));
+ $("followrow").hidden=!p.follow.length;}
 // The browser can decode every common format; Windows then gets plain wav.
 function wav(b){const n=b.length,o=new DataView(new ArrayBuffer(44+n*4)),w=(p,s)=>[...s].forEach((c,i)=>o.setUint8(p+i,c.charCodeAt()));w(0,"RIFF");o.setUint32(4,36+n*4,true);w(8,"WAVEfmt ");o.setUint32(16,16,true);o.setUint16(20,1,true);o.setUint16(22,2,true);o.setUint32(24,44100,true);o.setUint32(28,176400,true);o.setUint16(32,4,true);o.setUint16(34,16,true);w(36,"data");o.setUint32(40,n*4,true);
  const L=b.getChannelData(0),R=b.getChannelData(1);for(let i=0;i<n;i++){o.setInt16(44+i*4,Math.max(-1,Math.min(1,L[i]))*32767,true);o.setInt16(46+i*4,Math.max(-1,Math.min(1,R[i]))*32767,true)}return o.buffer}
@@ -158,11 +167,16 @@ async function decode(raw){const d=await new OfflineAudioContext(2,1,44100).deco
 let converting=false;
 async function convert(){if(converting)return;converting=true;try{for(;;){let job;for(const p of S.packs)for(const s of p.sounds)if(!s.ready&&!s.bad&&!job)job=[p.id,s.id];if(!job)break;
  const q=`sound?pack=${job[0]}&id=${job[1]}`,raw=await api(q,undefined,true);let out;try{out=await decode(raw)}catch{out=new ArrayBuffer(0)}show(await api(q,out))}}catch(e){toast(e.message,true)}finally{converting=false}}
+const isAudio=f=>/^audio\//.test(f.type)||/\.(wav|mp3|ogg|m4a|aac|flac|opus)$/i.test(f.name);
+async function addSounds(fs){await busy($("addsnd"),queue(async()=>{let n=0,bad=[];for(const f of fs){if(f.size>30<<20){bad.push(f.name);continue}toast("جاري قراءة الصوت…",false,true);let w;try{w=await decode(await f.arrayBuffer())}catch{bad.push(f.name);continue}show(await api("mine?name="+encodeURIComponent(f.name.replace(/\.[^.]+$/,"").replace(/_/g," ")),w));n++}
+ bad.length?toast("ما انقرا: "+bad.join("، "),true):toast(n>1?`انضافت ${n} أصوات`:"انضاف الصوت. اختاره يم النقرة اللي تريدها.")}))}
+$("addsnd").onclick=()=>$("sndfile").click();$("sndfile").onchange=async e=>{const f=[...e.target.files];if(f.length)await addSounds(f);e.target.value=""};
+$("pointer").oninput=e=>{drag=true;label(e.target)};$("pointer").onchange=e=>{drag=false;send("pointer",{size:+e.target.value},"تغير حجم المؤشر")};
 async function add(f){if(!f)return;if(!/\.zip$/i.test(f.name))return toast("لازم يكون ملف ZIP. إذا هو RAR أو 7Z، فكه واضغطه ZIP.",true);if(f.size>80<<20)return toast("الملف أكبر من 80 ميكابايت.",true);
  toast("جاري قراءة الملف…",false,true);await busy($("add"),queue(async()=>{const got=await api("import?name="+encodeURIComponent(f.name.replace(/\.zip$/i,"").replace(/_/g," ")),f);show(await api("state"));toast(got.length>1?`انضافت ${got.length} بكجات. اختار واحد وشغله.`:"انضاف البكج. اضغط شغّل هذا البكج.")}))}
 $("add").onclick=()=>$("file").click();$("file").onchange=async e=>{const f=e.target.files[0];await add(f);e.target.value=""};
 let depth=0;addEventListener("dragenter",e=>{e.preventDefault();depth++;$("drop").className="over"});addEventListener("dragleave",()=>{if(--depth<=0){depth=0;$("drop").className=""}});addEventListener("dragover",e=>e.preventDefault());
-addEventListener("drop",async e=>{e.preventDefault();depth=0;$("drop").className="";for(const f of[...e.dataTransfer.files])await add(f)});
+addEventListener("drop",async e=>{e.preventDefault();depth=0;$("drop").className="";const all=[...e.dataTransfer.files],snd=all.filter(isAudio);if(snd.length)await addSounds(snd);for(const f of all)if(!isAudio(f))await add(f)});
 for(const k of checks)$(k).onchange=e=>send("config",{[k]:e.target.checked},"انحفظ");
 for(const k of ranges){$(k).oninput=e=>{drag=true;label(e.target)};$(k).onchange=e=>{drag=false;send("config",{[k]:+e.target.value},"انحفظ")}}
 $("autostart").onchange=e=>send("autostart",{on:e.target.checked},e.target.checked?"راح يشتغل مع وندوز":"ما راح يشتغل مع وندوز");

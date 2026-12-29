@@ -146,9 +146,10 @@ const (
 type Input struct {
 	Now    int64 // ms
 	X, Y   int
-	Arrow  bool // the normal pointer is showing
-	Hidden bool // fullscreen, or effects switched off
-	Screen Rect // monitor under the pointer
+	Arrow  bool    // the normal pointer is showing
+	Hidden bool    // fullscreen, or effects switched off
+	Screen Rect    // monitor under the pointer
+	Scale  float64 // pointer size, 1 = the usual 32 pixels
 }
 
 type Engine struct {
@@ -182,6 +183,9 @@ func (e *Engine) set(c Config, fx *FX) {
 func rnd(lo, hi float64) float64 { return lo + rand.Float64()*(hi-lo) }
 
 func (e *Engine) Tick(in Input) {
+	if in.Scale < 1 {
+		in.Scale = 1
+	}
 	dt := in.Now - e.prevNow
 	e.prevNow = in.Now
 	e.fellAsleep = false
@@ -235,7 +239,7 @@ func (e *Engine) spawnTrail(in Input, dist float64) {
 		e.n++
 		vy := kind.lift * rnd(1, 2)
 		e.parts = append(e.parts, particle{anim: kind, born: in.Now, trail: true,
-			x: float64(in.X) + 8 + rnd(-5, 5), y: float64(in.Y) + 12 + rnd(-5, 5), vx: rnd(-.8, .8), vy: vy})
+			x: float64(in.X) + 8*in.Scale + rnd(-5, 5), y: float64(in.Y) + 12*in.Scale + rnd(-5, 5), vx: rnd(-.8, .8), vy: vy})
 	}
 	// Never let unspent distance pile up into a late burst.
 	e.acc = min(e.acc, float64(e.cfg.Spacing))
@@ -247,7 +251,7 @@ func (e *Engine) tickWord(in Input, dt int64) {
 		e.word = 0
 		return
 	}
-	tx, ty := float64(in.X+40), float64(in.Y+30)
+	tx, ty := float64(in.X)+40*in.Scale, float64(in.Y)+30*in.Scale
 	idle := in.Now - e.lastMove
 	if e.word == 0 || math.Hypot(tx-e.wordX, ty-e.wordY) > 600 {
 		e.wordX, e.wordY = tx, ty
@@ -277,7 +281,7 @@ func (e *Engine) tickFace(in Input, dt int64) {
 		e.fellAsleep = true
 		s := nap.frames[0]
 		// Sit beside the pointer, but never off the edge of the screen.
-		x, y := in.X+40-s.w/2, in.Y+30-s.h/2
+		x, y := in.X+int(40*in.Scale)-s.w/2, in.Y+int(30*in.Scale)-s.h/2
 		if !in.Screen.Empty() {
 			if x+s.w > in.Screen.X1 {
 				x = in.X - 40 - s.w/2

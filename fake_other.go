@@ -13,6 +13,7 @@ type fake struct {
 	cursors   string
 	played    int
 	cfg       Config
+	px        int
 	fx        *FX
 }
 
@@ -23,6 +24,8 @@ func (f *fake) RestoreCursors() error                  { f.cursors = ""; return 
 func (f *fake) OldScriptRunning() bool                 { return f.old }
 func (f *fake) Changed(c Config, fx *FX)               { f.cfg, f.fx = c, fx }
 func (f *fake) Play(pcm []byte)                        { f.played++; fmt.Println("play", len(pcm)) }
+func (f *fake) PointerSize() int                       { return max(f.px, 32) }
+func (f *fake) SetPointerSize(n int) error             { f.px = n; return nil }
 func (f *fake) Quit()                                  { os.Exit(0) }
 
 func main() {

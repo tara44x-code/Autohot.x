@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const version = "1.1"
+const version = "1.2"
 
 //go:embed ui.html
 var uiHTML []byte
@@ -35,6 +35,8 @@ type platform interface {
 	ApplyCursors(dir string, p *Pack) error
 	RestoreCursors() error
 	OldScriptRunning() bool
+	PointerSize() int // pixels, 32 is the Windows default
+	SetPointerSize(px int) error
 	Changed(c Config, fx *FX)
 	Play(pcm []byte)
 	Quit()
@@ -88,7 +90,7 @@ func (a *app) effects(c *Config) (*FX, error) {
 	fx, err := a.lib.load(*c)
 	if err != nil && c.Effects != builtinID {
 		c.Effects = builtinID
-		a.notice = "ما انقرا بكج المؤثرات، فرجعت المؤثرات الافتراضية."
+		a.notice = "ما انقرا بكج المؤثرات، فوكفت المؤثرات."
 		fx, err = a.lib.load(*c)
 	}
 	if err == nil {
@@ -144,6 +146,7 @@ type request struct {
 	ID    string            `json:"id"`
 	On    *bool             `json:"on"`
 	Sound string            `json:"sound"`
+	Size  int               `json:"size"`
 	Trail []string          `json:"trail"`
 	Click map[string]string `json:"click"`
 	Audio map[string]string `json:"audio"`
@@ -172,10 +175,10 @@ func (a *app) handler() http.Handler {
 		id, kind, rest := r.PathValue("id"), r.PathValue("kind"), r.PathValue("rest")
 		var fsys fs.FS
 		switch {
-		case id != builtinID && !idRe.MatchString(id):
+		case !idRe.MatchString(id):
 		case kind == "fx" && fxPath.MatchString(rest):
 			fsys = a.lib.frames(id)
-		case kind == "shot" && shotPath.MatchString(rest) && id != builtinID:
+		case kind == "shot" && shotPath.MatchString(rest):
 			fsys = os.DirFS(a.lib.path(id, "shot"))
 		}
 		if fsys == nil {
@@ -210,7 +213,11 @@ func (a *app) handler() http.Handler {
 	state := func() (any, error) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		return map[string]any{"config": a.cfg, "defaults": defaultConfig(), "packs": a.lib.list(), "autostart": a.p.Autostart(),
+		cur, err := a.lib.get(a.cfg.Effects)
+		if err != nil {
+			cur = builtinPack()
+		}
+		return map[string]any{"current": cur, "mine": a.lib.mine(), "pointer": a.p.PointerSize(), "config": a.cfg, "defaults": defaultConfig(), "packs": a.lib.list(), "autostart": a.p.Autostart(),
 			"oldScript": a.p.OldScriptRunning(), "version": version, "bits": strconv.IntSize, "notice": a.notice}, nil
 	}
 	const small = 64 << 10
@@ -270,6 +277,12 @@ func (a *app) handler() http.Handler {
 			}
 		})
 	})
+	post("pointer", func(q *request) error {
+		if q.Size < 32 || q.Size > 256 {
+			return errBad
+		}
+		return a.p.SetPointerSize(q.Size &^ 15)
+	})
 	restore := func() error {
 		if err := a.p.RestoreCursors(); err != nil {
 			return err
@@ -277,6 +290,14 @@ func (a *app) handler() http.Handler {
 		return a.apply(func(c *Config) { c.Cursors = "" })
 	}
 	post("restore", func(*request) error { return restore() })
+	post("stop", func(q *request) error {
+		if a.cfg.Cursors != "" {
+			if err := restore(); err != nil {
+				return err
+			}
+		}
+		return a.apply(func(c *Config) { c.Effects = builtinID })
+	})
 	post("delete", func(q *request) error {
 		if _, err := a.lib.get(q.ID); err != nil {
 			return err
@@ -318,15 +339,7 @@ func (a *app) handler() http.Handler {
 		if err != nil {
 			return err
 		}
-		s := p.sound(q.Sound)
-		if s == nil || !s.Ready {
-			return errors.New("الصوت مو جاهز")
-		}
-		b, err := os.ReadFile(a.lib.path(p.ID, "snd", s.ID+".wav"))
-		if err != nil {
-			return errors.New("ملف الصوت ناقص")
-		}
-		pcm, err := wavSamples(b)
+		pcm, err := a.lib.samples(p, q.Sound)
 		if err != nil {
 			return err
 		}
@@ -396,6 +409,26 @@ func (a *app) handler() http.Handler {
 			return nil, err
 		}
 		return state()
+	})
+	api("POST /api/mine", maxSoundBytes+100, func(r *http.Request) (any, error) {
+		b, err := io.ReadAll(r.Body)
+		if err != nil {
+			return nil, errBad
+		}
+		a.mu.Lock()
+		_, err = a.lib.addMine(r.URL.Query().Get("name"), b)
+		a.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		return state()
+	})
+	post("unmine", func(q *request) error {
+		if err := a.lib.removeMine(q.Sound); err != nil {
+			return err
+		}
+		a.rev++
+		return a.apply(func(*Config) {})
 	})
 	api("POST /api/quit", small, func(r *http.Request) (any, error) {
 		time.AfterFunc(200*time.Millisecond, a.p.Quit)

@@ -242,6 +242,7 @@ type change struct {
 }
 
 type win struct {
+	scale   float64
 	app     *app
 	dir     string
 	cursors cursorSetter
@@ -336,6 +337,32 @@ func (w *win) forgetV1() {
 		_ = os.RemoveAll(old)
 		_ = os.Remove(filepath.Join(w.dir, "previous-cursors.json"))
 	}
+}
+
+const accessKey = `Software\Microsoft\Accessibility`
+
+func (w *win) PointerSize() int {
+	if v, ok := (hkcu{}).Get(cursorKey, "CursorBaseSize"); ok && v.Type == regDword && v.Num >= 32 && v.Num <= 256 {
+		return int(v.Num)
+	}
+	return 32
+}
+
+// SetPointerSize does what the size slider in Windows Settings does: it stores
+// both values and asks Windows (action 0x2029) to redraw the pointers.
+func (w *win) SetPointerSize(px int) error {
+	defer func() { pPostMessage.Call(w.hwnd.Load(), wmConfig, 0, 0) }()
+	r := hkcu{}
+	if err := r.Set(cursorKey, "CursorBaseSize", regVal{Type: regDword, Num: uint32(px)}); err != nil {
+		return err
+	}
+	if err := r.Set(accessKey, "CursorSize", regVal{Type: regDword, Num: uint32((px-32)/16 + 1)}); err != nil {
+		return err
+	}
+	if ok, _, _ := pSystemParametersInfo.Call(0x2029, 0, uintptr(px), 1); ok == 0 {
+		return errors.New("انحفظ الحجم، بس وندوز ما طبقه هسه. سجل خروج وادخل من جديد")
+	}
+	return nil
 }
 
 func (w *win) Play(pcm []byte) { play(pcm) }
@@ -438,7 +465,7 @@ func (w *win) input() (Input, bool) {
 	pGetCursorInfo.Call(uintptr(unsafe.Pointer(&ci)))
 	m := monitorAt(p)
 	return Input{Now: now, X: int(p.X), Y: int(p.Y), Arrow: ci.Flags&1 != 0 && !w.busyIDs[ci.Cursor],
-		Hidden: w.fsOn || !w.engine.cfg.Enabled, Screen: toRect(monitorRect(m))}, true
+		Hidden: w.fsOn || !w.engine.cfg.Enabled, Screen: toRect(monitorRect(m)), Scale: w.scale}, true
 }
 
 func (w *win) tick() {
@@ -614,6 +641,7 @@ func (w *win) wndProc(h, m, wp, lp uintptr) uintptr {
 		w.rawInput(lp) // then DefWindowProc, which frees the input data
 	case wmConfig:
 		w.loadPointers()
+		w.scale = float64(w.PointerSize()) / 32
 		if c := w.pending.Swap(nil); c != nil {
 			w.engine.set(c.cfg, c.fx)
 			w.fsAt = 0
@@ -684,6 +712,7 @@ func (w *win) run(startup bool) error {
 	w.dc, _, _ = pCreateCompatibleDC.Call(0)
 
 	w.loadPointers()
+	w.scale = float64(w.PointerSize()) / 32
 	msg, _, _ := pRegisterWindowMessage.Call(uintptr(unsafe.Pointer(u16("TaskbarCreated"))))
 	w.tbMsg = uint32(msg)
 

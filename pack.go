@@ -1,7 +1,6 @@
 package main
 
 import (
-	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,12 +10,12 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 )
 
-//go:embed assets/fx
-var fxFS embed.FS
-
+// builtinID is the empty pack in use when no imported pack is: it holds only
+// the person's own sound choices.
 const builtinID = "builtin"
 
 // Seq is one animation: numbered PNG frames in <pack>/fx/<ID>/.
@@ -52,12 +51,9 @@ type Pack struct {
 var jobs = []string{"left", "right", "middle", "sleep"}
 
 func builtinPack() *Pack {
-	return &Pack{ID: builtinID, Name: "مؤثرات Goofy الافتراضية", Cursors: map[string]string{},
-		Seqs: []Seq{{"trailstar", "نجوم", 12, 38}, {"trailbanana", "موز", 12, 38}, {"trailduck", "بطات", 12, 38}, {"trailpoof", "غيمات", 12, 38},
-			{"bonk", "طاخ!", 16, 32}, {"honk", "بيب بيب!", 16, 32}, {"tada", "تادا!", 16, 35}, {"sleep", "وجه نعسان", 48, 30}},
-		Trail:  []string{"trailstar", "trailbanana", "trailduck", "trailpoof"},
-		Click:  map[string]string{"left": "bonk", "right": "honk", "middle": "tada", "sleep": "sleep"},
-		Sounds: []Sound{}, Audio: map[string]string{}, Shots: []string{}, Follow: []string{}, Notes: []string{}}
+	p := &Pack{ID: builtinID}
+	p.tidy()
+	return p
 }
 
 func (p *Pack) seq(id string) *Seq {
@@ -94,7 +90,7 @@ func (p *Pack) tidy() {
 		if p.seq(p.Click[j]) != nil {
 			click[j] = p.Click[j]
 		}
-		if p.sound(p.Audio[j]) != nil {
+		if p.sound(p.Audio[j]) != nil || mineRe.MatchString(p.Audio[j]) {
 			audio[j] = p.Audio[j]
 		}
 	}
@@ -133,10 +129,11 @@ func (l library) get(id string) (*Pack, error) {
 		if b, err := os.ReadFile(filepath.Join(l.dir, "builtin.json")); err == nil { // the user's own choices
 			var o Pack
 			if json.Unmarshal(b, &o) == nil {
-				p.Trail, p.Follow, p.Click = o.Trail, o.Follow, o.Click
+				p.Audio = o.Audio
 			}
 		}
 		p.tidy()
+		l.dropMissing(p)
 		return p, nil
 	}
 	if !idRe.MatchString(id) {
@@ -152,6 +149,7 @@ func (l library) get(id string) (*Pack, error) {
 	}
 	p.ID = id
 	p.tidy()
+	l.dropMissing(&p)
 	return &p, nil
 }
 
@@ -164,8 +162,7 @@ func (l library) save(p *Pack) error {
 }
 
 func (l library) list() []*Pack {
-	b, _ := l.get(builtinID)
-	out := []*Pack{b}
+	out := []*Pack{}
 	es, _ := os.ReadDir(l.dir)
 	for _, e := range es {
 		if e.IsDir() && idRe.MatchString(e.Name()) {
@@ -174,7 +171,7 @@ func (l library) list() []*Pack {
 			}
 		}
 	}
-	sort.SliceStable(out[1:], func(i, j int) bool { return out[1+i].Name < out[1+j].Name })
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
 
@@ -186,11 +183,86 @@ func (l library) remove(id string) error {
 }
 
 func (l library) frames(id string) fs.FS {
-	if id == builtinID {
-		s, _ := fs.Sub(fxFS, "assets/fx")
-		return s
-	}
 	return os.DirFS(l.path(id, "fx"))
+}
+
+// ---------- The person's own sounds, usable with every pack ----------
+
+var mineRe = regexp.MustCompile(`^u[0-9]{1,4}$`)
+
+const maxMine = 60
+
+func (l library) mineDir() string { return filepath.Join(filepath.Dir(l.dir), "sounds") }
+
+func (l library) mine() []Sound {
+	out := []Sound{}
+	if b, err := os.ReadFile(filepath.Join(l.mineDir(), "sounds.json")); err == nil {
+		_ = json.Unmarshal(b, &out)
+	}
+	return slices.DeleteFunc(out, func(s Sound) bool { return !mineRe.MatchString(s.ID) })
+}
+
+func (l library) addMine(name string, wav []byte) (*Sound, error) {
+	if _, err := wavSamples(wav); err != nil {
+		return nil, err
+	}
+	list := l.mine()
+	if len(list) >= maxMine {
+		return nil, fmt.Errorf("وصلت الحد، %d صوت. احذف صوت وضيف غيره", maxMine)
+	}
+	n := 1
+	for _, s := range list {
+		if k, _ := strconv.Atoi(s.ID[1:]); k >= n {
+			n = k + 1
+		}
+	}
+	if name = cleanName(name); name == "" {
+		name = "صوت"
+	}
+	s := Sound{ID: fmt.Sprintf("u%d", n), Name: name, Ready: true}
+	if err := writeFileAtomic(filepath.Join(l.mineDir(), s.ID+".wav"), wav); err != nil {
+		return nil, err
+	}
+	return &s, writeJSON(filepath.Join(l.mineDir(), "sounds.json"), append(list, s))
+}
+
+func (l library) removeMine(id string) error {
+	list := l.mine()
+	left := slices.DeleteFunc(slices.Clone(list), func(s Sound) bool { return s.ID == id })
+	if len(left) == len(list) {
+		return errors.New("الصوت غير موجود")
+	}
+	if err := writeJSON(filepath.Join(l.mineDir(), "sounds.json"), left); err != nil {
+		return err
+	}
+	_ = os.Remove(filepath.Join(l.mineDir(), id+".wav"))
+	return nil
+}
+
+// dropMissing forgets choices that point at a sound the person deleted.
+func (l library) dropMissing(p *Pack) {
+	mine := l.mine()
+	for j, id := range p.Audio {
+		if mineRe.MatchString(id) && !slices.ContainsFunc(mine, func(s Sound) bool { return s.ID == id }) {
+			delete(p.Audio, j)
+		}
+	}
+}
+
+func (l library) samples(p *Pack, id string) ([]byte, error) {
+	file := ""
+	if mineRe.MatchString(id) {
+		file = filepath.Join(l.mineDir(), id+".wav")
+	} else if s := p.sound(id); s != nil && s.Ready {
+		file = l.path(p.ID, "snd", s.ID+".wav")
+	} else {
+		return nil, errors.New("الصوت مو جاهز")
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return nil, errors.New("ملف الصوت ناقص")
+	}
+	return wavSamples(b)
 }
 
 // ---------- What the engine plays ----------
@@ -273,11 +345,9 @@ func (l library) load(c Config) (*FX, error) {
 		if a != nil {
 			fx.Click[j] = a
 		}
-		if s := p.sound(p.Audio[j]); s != nil && s.Ready && c.Sound && c.Volume > 0 {
-			if b, err := os.ReadFile(l.path(p.ID, "snd", s.ID+".wav")); err == nil {
-				if pcm, err := wavSamples(b); err == nil {
-					fx.Audio[j] = applyVolume(pcm, c.Volume)
-				}
+		if c.Sound && c.Volume > 0 {
+			if pcm, err := l.samples(p, p.Audio[j]); err == nil {
+				fx.Audio[j] = applyVolume(pcm, c.Volume)
 			}
 		}
 	}
