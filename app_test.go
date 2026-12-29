@@ -369,6 +369,48 @@ func TestImport(t *testing.T) {
 	}
 }
 
+// Uses the real pack whose 2.1 MB pointers Windows refused.
+func TestSlim(t *testing.T) {
+	b, err := os.ReadFile("/mnt/user-data/uploads/afe5166c-Realm_of_Legends_Cursors.zip")
+	if err != nil {
+		t.Skip()
+	}
+	l := library{t.TempDir()}
+	ps, err := l.importZip(b, "Realm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := ps[0]
+	files, still, failed := prepareCursors(l.path(p.ID), p, os.ReadFile, writeFileAtomic, func(f string) bool {
+		return !strings.HasSuffix(f, "help.ani") // pretend this one still fails
+	}, filepath.Join)
+	if len(files) != 17 || len(still) != 1 || len(failed) != 0 || !strings.HasSuffix(files["Help"], "Help-still.cur") {
+		t.Fatal(len(files), still, failed)
+	}
+	for role, f := range files {
+		x, _ := os.ReadFile(f)
+		orig, _ := os.ReadFile(l.path(p.ID, "cur", p.Cursors[role]))
+		if len(x) > cursorBudget || !isCursor(zfile{ext: filepath.Ext(f), data: x}) {
+			t.Error(role, len(x))
+		}
+		if _, err := cursorImage(x); err != nil {
+			t.Error(role, err)
+		}
+		n, _ := aniFrames(x)
+		m, _ := aniFrames(orig)
+		if strings.HasSuffix(f, ".ani") && len(n) != len(m) {
+			t.Error(role, "lost frames")
+		}
+		if strings.HasSuffix(f, ".cur") && role != "Help" && string(x) != string(orig) {
+			t.Error(role, "small files must stay untouched")
+		}
+	}
+	if out := os.Getenv("SLIM_OUT"); out != "" {
+		x, _ := os.ReadFile(files["Arrow"])
+		_ = os.WriteFile(out, x, 0o600)
+	}
+}
+
 // The sample is a real pack, present only on the build machine.
 func TestRealmPack(t *testing.T) {
 	b, err := os.ReadFile("/mnt/user-data/uploads/afe5166c-Realm_of_Legends_Cursors.zip")
@@ -404,7 +446,14 @@ func FuzzCursor(f *testing.F) {
 			f.Add(b)
 		}
 	}
-	f.Fuzz(func(t *testing.T, b []byte) { _, _ = cursorImage(b); parseINF(string(b)); _, _ = wavSamples(b) })
+	f.Fuzz(func(t *testing.T, b []byte) {
+		_, _ = cursorImage(b)
+		parseINF(string(b))
+		_, _ = wavSamples(b)
+		trimCUR(b, 32)
+		trimANI(b, 32)
+		stillCursor(b)
+	})
 }
 
 func TestCursorsApplyRestore(t *testing.T) {
@@ -412,10 +461,11 @@ func TestCursorsApplyRestore(t *testing.T) {
 	p := imp(t, l, "loose.zip")[0]
 	m := mem{cursorKey + "|CursorBaseSize": {4, "", 48}, cursorKey + "|Arrow": {2, `C:\mine\a.cur`, 0}}
 	c := cursorSetter{m, func() error { return nil }}
-	if err := c.Apply(l.path(p.ID), p); err != nil {
-		t.Fatal(err)
+	files, still, failed := prepareCursors(l.path(p.ID), p, os.ReadFile, writeFileAtomic, func(string) bool { return true }, filepath.Join)
+	if err := c.Apply(files); err != nil || len(still)+len(failed) != 0 {
+		t.Fatal(err, still, failed)
 	}
-	if v := m[cursorKey+"|Arrow"].Str; v != l.path(p.ID, "cur", "arrow.ani") {
+	if v := m[cursorKey+"|Arrow"].Str; v != l.path(p.ID, "live", "arrow.ani") {
 		t.Error(v)
 	}
 	if v := m[cursorKey+"|SizeAll"].Str; v != `%SystemRoot%\cursors\aero_move.cur` {

@@ -38,6 +38,7 @@ var (
 	pGetCursorPos          = user32.NewProc("GetCursorPos")
 	pGetCursorInfo         = user32.NewProc("GetCursorInfo")
 	pLoadCursor            = user32.NewProc("LoadCursorW")
+	pLoadCursorFromFile    = user32.NewProc("LoadCursorFromFileW")
 	pDestroyCursor         = user32.NewProc("DestroyCursor")
 	pLoadIcon              = user32.NewProc("LoadIconW")
 	pLoadImage             = user32.NewProc("LoadImageW")
@@ -335,28 +336,40 @@ func (w *win) SetAutostart(on bool) error {
 	return r.Set(runKey, runName, regVal{Type: regSZ, Str: w.runCommand()})
 }
 
+func windowsOpens(path string) bool {
+	f := u16(path)
+	h, _, _ := pLoadImage.Call(0, uintptr(unsafe.Pointer(f)), 2, 0, 0, 0x10) // IMAGE_CURSOR, LR_LOADFROMFILE
+	if h == 0 {
+		h, _, _ = pLoadCursorFromFile.Call(uintptr(unsafe.Pointer(f)))
+	}
+	if h == 0 {
+		return false
+	}
+	pDestroyCursor.Call(h)
+	return true
+}
+
 func (w *win) ApplyCursors(dir string, p *Pack) error {
 	defer w.forgetV1()
-	// Ask Windows to open every file first, so a bad one is named instead of
-	// silently leaving the old pointer.
-	for _, r := range cursorRoles {
-		f := p.Cursors[r.reg]
-		if f == "" {
-			continue
-		}
-		h, _, err := pLoadImage.Call(0, uintptr(unsafe.Pointer(u16(filepath.Join(dir, "cur", filepath.Base(f))))), 2, 0, 0, 0x10) // IMAGE_CURSOR, LR_LOADFROMFILE
-		if h == 0 {
-			return errors.New("وندوز ما كدر يفتح مؤشر " + r.ar + ": " + err.Error())
-		}
-		pDestroyCursor.Call(h)
+	files, still, failed := prepareCursors(dir, p, os.ReadFile, writeFileAtomic, windowsOpens, filepath.Join)
+	if len(files) == 0 {
+		return errors.New("وندوز ما كدر يفتح أي مؤشر من هذا البكج")
 	}
-	if err := w.cursors.Apply(dir, p); err != nil {
+	if err := w.cursors.Apply(files); err != nil {
 		return errors.New("وندوز ما ركب المؤشرات: " + err.Error())
 	}
+	defer func() {
+		if len(still) > 0 {
+			w.app.notice = "هاي المؤشرات تركبت ثابتة بدون حركة، لأن وندوز ما يفتح ملفها المتحرك: " + strings.Join(still, "، ")
+		}
+		if len(failed) > 0 {
+			w.app.notice = "هاي المؤشرات ما انفتحت، فبقت مال وندوز: " + strings.Join(failed, "، ")
+		}
+	}()
 	if px := w.PointerSize(); px != 32 { // keep the chosen size with the new pointers
 		pSystemParametersInfo.Call(0x2029, 0, uintptr(px), 1)
 	}
-	if v, ok := (hkcu{}).Get(cursorKey, "Arrow"); p.Cursors["Arrow"] != "" && (!ok || !strings.HasPrefix(strings.ToLower(v.Str), strings.ToLower(dir))) {
+	if v, ok := (hkcu{}).Get(cursorKey, "Arrow"); files["Arrow"] != "" && (!ok || !strings.HasPrefix(strings.ToLower(v.Str), strings.ToLower(dir))) {
 		return errors.New("برنامج ثاني رجّع المؤشرات القديمة. أغلق أي برنامج مؤشرات وجرب مرة ثانية")
 	}
 	return nil

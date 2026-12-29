@@ -37,8 +37,8 @@ def node(key, val=b'', kids=b'', text=False):
     if kids: b = pad(b) + kids
     return struct.pack('<HHH', len(b), len(val) // 2 if text else len(val), 1 if text else 0) + b[6:]
 strs = b''.join(pad(node(k, (v + '\0').encode('utf-16le'), text=True)) for k, v in {
-    'FileDescription': 'Autohot.x mouse effects', 'FileVersion': '1.5.0.0', 'InternalName': 'Autohot.x', 'OriginalFilename': 'Autohot.x.exe', 'ProductName': 'Autohot.x', 'ProductVersion': '1.5.0.0'}.items())
-fixed = struct.pack('<13I', 0xFEEF04BD, 0x10000, 0x10005, 0, 0x10005, 0, 0x3F, 0, 0x40004, 1, 0, 0, 0)
+    'FileDescription': 'Autohot.x mouse effects', 'FileVersion': '1.6.0.0', 'InternalName': 'Autohot.x', 'OriginalFilename': 'Autohot.x.exe', 'ProductName': 'Autohot.x', 'ProductVersion': '1.6.0.0'}.items())
+fixed = struct.pack('<13I', 0xFEEF04BD, 0x10000, 0x10006, 0, 0x10006, 0, 0x3F, 0, 0x40004, 1, 0, 0, 0)
 ver = node('VS_VERSION_INFO', fixed, pad(node('StringFileInfo', kids=node('040904B0', kids=strs, text=True), text=True)) + node('VarFileInfo', kids=node('Translation', struct.pack('<HH', 0x409, 1200)), text=True))
 res = {3: {i + 1: data[s] for i, s in enumerate(data)}, 14: {1: group}, 16: {1: ver}, 24: {1: manifest}}
 n = sum(map(len, res.values()))

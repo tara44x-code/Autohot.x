@@ -7,8 +7,6 @@ import (
 	"image"
 	"image/color"
 	"image/png"
-	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -57,19 +55,14 @@ func windowsCursor(file string) string {
 	return `%SystemRoot%\cursors\` + file
 }
 
-// Apply installs a pack's pointers. Any it lacks use the Windows ones.
-func (c cursorSetter) Apply(dir string, p *Pack) error {
-	if len(p.Cursors) == 0 {
-		return errors.New("هذا البكج ما بيه مؤشرات")
-	}
+// Apply points Windows at the given files (role -> path). Any role that is
+// absent uses the Windows pointer.
+func (c cursorSetter) Apply(files map[string]string) error {
 	paths := make([]string, len(cursorRoles))
 	for i, r := range cursorRoles {
 		paths[i] = windowsCursor(r.windows)
-		if f := p.Cursors[r.reg]; f != "" {
-			paths[i] = filepath.Join(dir, "cur", filepath.Base(f))
-			if _, err := os.Stat(paths[i]); err != nil {
-				return errors.New("ملفات البكج ناقصة. احذفه وضيفه من جديد")
-			}
+		if f := files[r.reg]; f != "" {
+			paths[i] = f
 		}
 	}
 	for i, r := range cursorRoles {

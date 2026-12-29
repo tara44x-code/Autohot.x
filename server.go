@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const version = "1.5"
+const version = "1.6"
 
 //go:embed ui.html
 var uiHTML []byte
@@ -168,6 +168,7 @@ func (a *app) use(id string) error {
 	if err != nil {
 		return err
 	}
+	a.notice = ""
 	var bad error // a pointer problem must not hold back the effects
 	if len(p.Cursors) > 0 {
 		bad = a.p.ApplyCursors(a.lib.path(p.ID), p)
