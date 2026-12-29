@@ -3,116 +3,173 @@
 <title>Autohot.x</title><link rel="icon" href="/img/icon.png">
 <style>
 *{box-sizing:border-box}
-:root{--blue:#35c3ff;--blue2:#1557d6;--violet:#b36bff;--violet2:#6a22c9;--teal:#2ee0c4;--teal2:#0b7f70;--gold:#ffc02e;--gold2:#a86a00;--red:#ff5a66;--red2:#a3121f;--ink:#eef4ff;--dim:#a9b8d8;--bg:#080c18;--panel:#0e1529;--line:#22304f}
+@property --t{syntax:"<angle>";inherits:false;initial-value:0deg}
+:root{--blue:#35c3ff;--blue2:#1557d6;--violet:#b36bff;--violet2:#6a22c9;--teal:#2ee0c4;--teal2:#0b7f70;--gold:#ffc02e;--gold2:#a86a00;--red:#ff5a66;--red2:#a3121f;--ink:#eef4ff;--dim:#a9b8d8;--bg:#07080c;--panel:#0e1529;--line:#22304f}
 html{background:var(--bg);color:var(--ink);font:16px/1.6 "Segoe UI",Tahoma,sans-serif}
-body{margin:0 auto;max-width:960px;padding:20px 20px 32px}
-header{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:18px}
-header img{width:64px;height:64px}
-h1{font-size:28px;line-height:1.2;margin:0;direction:ltr;text-align:right}h1 b{color:var(--gold)}
-header p{margin:0;color:var(--dim)}
+body{margin:0 auto;max-width:980px;padding:0 20px 32px}
+h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0}
+#banner{display:block;width:100%;height:230px;object-fit:cover;-webkit-mask:radial-gradient(closest-side at 50% 50%,#000 78%,#0000);mask:radial-gradient(closest-side at 50% 50%,#000 78%,#0000)}
+.dev{display:flex;align-items:center;gap:22px;flex-wrap:wrap;margin:0 0 20px}
+.halo{position:relative;width:112px;height:112px;flex:none}
+.halo:before,.halo:after{content:"";position:absolute;inset:-6px;border-radius:50%;background:conic-gradient(from var(--t),var(--blue),var(--violet),var(--gold),var(--red),var(--blue));animation:spin 5s linear infinite}
+.halo:after{filter:blur(16px);opacity:.75;z-index:-1}
+.halo{z-index:0;isolation:isolate}.halo img{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;z-index:1;border:3px solid var(--bg)}
+@keyframes spin{to{--t:360deg}}
+.who small{display:block;color:var(--dim);font-size:15px}
+.who strong{position:relative;display:inline-block;font-size:30px;line-height:1.5;font-weight:700;background:linear-gradient(100deg,var(--blue),#fff 25%,var(--gold) 50%,var(--violet) 75%,var(--blue));background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shine 6s linear infinite}
+.who strong:after{content:"";position:absolute;inset:auto 0 2px;height:12px;border-radius:50%;background:linear-gradient(90deg,var(--blue),var(--violet),var(--gold));filter:blur(9px);opacity:.7;z-index:-1;animation:pulse 2.6s ease-in-out infinite alternate}
+.who{isolation:isolate}
+@keyframes shine{to{background-position:-300% 0}}@keyframes pulse{to{opacity:.25;transform:scaleX(.7)}}
 .btn{all:unset;box-sizing:border-box;cursor:pointer;min-height:50px;padding:3px;background:linear-gradient(135deg,var(--a),var(--b) 45%,var(--a));clip-path:polygon(16px 0,calc(100% - 16px) 0,100% 50%,calc(100% - 16px) 100%,16px 100%,0 50%);display:inline-block}
-.btn span{display:flex;align-items:center;justify-content:center;min-height:44px;padding:0 30px;background:linear-gradient(#0b1020,#121b36);font-weight:600;clip-path:polygon(15px 0,calc(100% - 15px) 0,100% 50%,calc(100% - 15px) 100%,15px 100%,0 50%)}
+.btn span{display:flex;align-items:center;justify-content:center;min-height:44px;padding:0 28px;background:linear-gradient(#0b1020,#121b36);color:#fff;font-weight:600;clip-path:polygon(15px 0,calc(100% - 15px) 0,100% 50%,calc(100% - 15px) 100%,15px 100%,0 50%)}
 .btn:hover span,.btn[aria-pressed=true] span{background:var(--b)}
 .btn:focus-visible span{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:5px}
 .btn[aria-busy=true]{opacity:.6;pointer-events:none}
 .blue{--a:var(--blue);--b:var(--blue2)}.violet{--a:var(--violet);--b:var(--violet2)}.teal{--a:var(--teal);--b:var(--teal2)}.gold{--a:var(--gold);--b:var(--gold2)}.red{--a:var(--red);--b:var(--red2)}
 #power{margin-inline-start:auto}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:16px}
 section{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--a);padding:16px 18px 18px;min-width:0}
 h2{font-size:19px;margin:0 0 10px;color:var(--a)}
-.wide{grid-column:1/-1}@media(min-width:860px){.tall{grid-row:span 2}}
+.wide{grid-column:1/-1}
 .row{display:flex;align-items:center;gap:12px;min-height:44px}
-.row label{flex:1;cursor:pointer}
-.row small,.note{display:block;color:var(--dim);font-size:14px}
+.row>label{flex:1;cursor:pointer}
+.row small,.note{color:var(--dim);font-size:14px;margin:0}.row small{display:block}
 .sw{appearance:none;flex:none;width:50px;height:28px;margin:0;border-radius:14px;background:#2b395c;position:relative;cursor:pointer;transition:background .15s}
 .sw:before{content:"";position:absolute;top:4px;inset-inline-start:4px;width:20px;height:20px;border-radius:50%;background:#fff;transition:inset-inline-start .15s}
 .sw:checked{background:var(--b)}.sw:checked:before{inset-inline-start:26px}
-.sw:focus-visible,input[type=range]:focus-visible{outline:2px solid #fff;outline-offset:3px}
+:is(.sw,input[type=range],select,.tile,.ico,a):focus-visible{outline:2px solid #fff;outline-offset:3px}
 .sl{display:grid;grid-template-columns:1fr auto;column-gap:10px;margin-top:10px}
 .sl output{color:var(--a);font-weight:600}
 .sl input{grid-column:1/-1;width:100%;height:28px;margin:0;accent-color:var(--a);cursor:pointer}
-.spr{width:52px;height:52px;object-fit:contain;flex:none}
 .off{opacity:.45}
-#curs{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:8px;margin:12px 0 14px;padding:0;list-style:none}
-#curs li{background:#dfe6f5;display:grid;place-items:center;height:64px}#curs img{width:48px;height:48px}
 .acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#drop{border:2px dashed var(--line);padding:16px;margin:0 0 14px;display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+#drop.over{border-color:var(--blue);background:#12224a}
+#drop p{flex:1 1 220px;margin:0;color:var(--dim)}
+#packs{display:grid;gap:10px}
+.pack{border:1px solid var(--line);background:#0a1020;padding:14px 16px;display:grid;gap:10px}
+.pack.cur{border-color:var(--blue);box-shadow:inset 4px 0 0 var(--blue)}
+[dir=rtl] .pack.cur{box-shadow:inset -4px 0 0 var(--blue)}
+.pack h3{margin:0;font-size:17px;overflow-wrap:anywhere}.pack h3 small{color:var(--dim);font-weight:400;font-size:14px;margin-inline-start:8px;unicode-bidi:isolate}
+.shots{display:flex;flex-wrap:wrap;gap:6px}.shots img{width:44px;height:44px;padding:4px;background:#dfe6f5;object-fit:contain}
+.pack ul{margin:0;padding-inline-start:20px;color:#ffe3a3;font-size:14px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin:8px 0}
+.tile{all:unset;box-sizing:border-box;cursor:pointer;display:grid;justify-items:center;gap:2px;padding:8px 4px;border:2px solid var(--line);font-size:14px;text-align:center;overflow-wrap:anywhere;min-width:0;color:var(--dim)}
+.tile[aria-pressed=true]{border-color:var(--a);color:var(--ink);background:#1a1c26}.tile:not([aria-pressed=true]) img{opacity:.4}
+.spr{width:52px;height:52px;object-fit:contain;flex:none}
+.job{display:grid;grid-template-columns:52px minmax(0,1fr);gap:4px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.job .spr{grid-row:span 2}.job b{font-weight:600}
+.job div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px;gap:8px}
+select{width:100%;min-height:40px;background:#16203c;color:var(--ink);border:1px solid #38497a;border-radius:4px;font:inherit;font-size:15px;padding:0 8px}
+.ico{all:unset;cursor:pointer;display:grid;place-items:center;height:40px;background:#16203c;border:1px solid #38497a;border-radius:4px}.ico[disabled]{opacity:.35;cursor:default}.ico svg{width:18px;height:18px;fill:var(--ink)}
 .warn{border:1px solid var(--gold2);background:#2a1f08;color:#ffe3a3;padding:12px 16px;margin:0 0 16px}
-.warn[hidden]{display:none}
-#toast{position:fixed;bottom:18px;left:50%;transform:translate(-50%,90px);background:#fff;color:#0b1020;padding:10px 22px;font-weight:600;transition:transform .2s;max-width:90vw;visibility:hidden}
+[hidden]{display:none!important}
+#toast{position:fixed;bottom:18px;left:50%;transform:translate(-50%,90px);background:#fff;color:#0b1020;padding:10px 22px;font-weight:600;transition:transform .2s;max-width:90vw;visibility:hidden;z-index:9}
 #toast.on{transform:translate(-50%,0);visibility:visible}#toast.bad{background:#ffd9dc;color:#6b0a13}
 footer{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:20px}
 footer p{margin:0;margin-inline-end:auto;color:var(--dim);font-size:14px}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(max-width:560px){#banner{height:170px}#power{margin:0}}
+@media (prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
 </style></head><body>
-<header><img src="/img/icon.png" alt=""><div><h1>Autohot<b>.x</b></h1><p id="st">جاري التحميل…</p></div>
-<button class="btn teal" id="power" aria-pressed="false"><span>المؤثرات</span></button></header>
-<div class="warn" id="old" hidden>سكريبت GoofyEffects القديم شغال هسه، فراح تطلع المؤثرات مرتين. أغلقه من أيقونته يم الساعة، وشيله من مجلد بدء التشغيل.</div>
+<h1>Autohot.x</h1><img id="banner" src="/img/banner.gif" alt="Autohot.x">
+<header class="dev"><div class="halo"><img src="/img/dev.jpg" alt="صورة المطور"></div>
+<div class="who"><small>المطور</small><strong>مهند سات لنك</strong></div>
+<a class="btn violet" href="https://github.com/tara44x-code/Autohot.x" target="_blank" rel="noopener noreferrer"><span>المشروع على GitHub</span></a>
+<button class="btn teal" id="power" aria-pressed="false"><span>جاري التحميل…</span></button></header>
+<div class="warn" id="old" hidden>سكريبت مؤثرات قديم شغال هسه، فراح تطلع المؤثرات مرتين. أغلقه من أيقونته يم الساعة، وشيله من مجلد بدء التشغيل.</div>
 <div class="warn" id="notice" hidden></div>
 <main class="grid">
-<section class="blue wide"><h2>مؤشرات Goofy Googly</h2>
-<p class="note">17 مؤشر كرتوني. قبل التركيب أحفظ مؤشراتك الحالية حتى ترجعلها بأي وقت.</p>
-<ul id="curs"></ul>
-<div class="acts"><button class="btn blue" id="apply"><span>ركّب المؤشرات</span></button><button class="btn violet" id="restore"><span>رجّع مؤشراتي السابقة</span></button><span id="curst" class="note"></span></div></section>
-<section class="gold tall"><h2>الأثر خلف الماوس</h2>
+<section class="blue wide"><h2>مكتبة البكجات</h2>
+<div id="drop"><p>ضيف ملف ZIP بيه مؤشرات أو مؤثرات أو أصوات. اختاره، أو اسحبه وافلته هنا.</p><button class="btn blue" id="add"><span>ضيف ملف ZIP</span></button><input type="file" id="file" accept=".zip,application/zip" hidden></div>
+<div id="packs"></div>
+<div class="acts" style="margin-top:14px"><button class="btn violet" id="restore"><span>رجّع مؤشرات النظام</span></button></div></section>
+<section class="violet"><h2>النقر والأصوات</h2><div id="jobs"></div>
+<div class="sl"><label for="clickSize">حجم مؤثرات النقر</label><output for="clickSize"></output><input type="range" id="clickSize" min="50" max="200" step="10" data-u="%"></div>
+<div class="row" style="margin-top:12px"><label for="sound">تشغيل الأصوات<small id="nosnd">هذا البكج ما بيه أصوات</small></label><input class="sw" type="checkbox" id="sound"></div>
+<div class="sl" data-need="sound"><label for="volume">مستوى الصوت</label><output for="volume"></output><input type="range" id="volume" min="0" max="100" step="5" data-u="%"></div></section>
+<section class="gold"><h2>الأثر خلف الماوس</h2>
 <div class="row"><label for="trail">تشغيل الأثر</label><input class="sw" type="checkbox" id="trail"></div>
-<div data-need="trail">
-<div class="row"><img class="spr" data-a="trailstar,12,38" alt=""><label for="star">نجوم</label><input class="sw" type="checkbox" id="star"></div>
-<div class="row"><img class="spr" data-a="trailbanana,12,38" alt=""><label for="banana">قشور موز</label><input class="sw" type="checkbox" id="banana"></div>
-<div class="row"><img class="spr" data-a="trailduck,12,38" alt=""><label for="duck">بطات</label><input class="sw" type="checkbox" id="duck"></div>
-<div class="row"><img class="spr" data-a="trailpoof,12,38" alt=""><label for="poof">غيمات بوف</label><input class="sw" type="checkbox" id="poof"></div>
+<div data-need="trail"><p class="note">اضغط على الشكل حتى يطلع أو يختفي من الأثر.</p><div class="tiles" id="tiles"></div>
 <div class="row"><label for="onlyArrow">بس ويا السهم العادي<small>يوكف فوق النصوص والروابط</small></label><input class="sw" type="checkbox" id="onlyArrow"></div>
 <div class="sl"><label for="trailSize">الحجم</label><output for="trailSize"></output><input type="range" id="trailSize" min="50" max="200" step="10" data-u="%"></div>
-<div class="sl"><label for="spacing">المسافة بين الأشكال</label><output for="spacing"></output><input type="range" id="spacing" min="6" max="60" step="2" data-u=" بكسل"></div>
-</div></section>
-<section class="violet"><h2>مؤثرات النقر</h2>
-<div class="row"><img class="spr" data-a="bonk,16,32" alt=""><label for="left">كليك يسار: طاخ!</label><input class="sw" type="checkbox" id="left"></div>
-<div class="row"><img class="spr" data-a="honk,16,32" alt=""><label for="right">كليك يمين: بيب بيب!</label><input class="sw" type="checkbox" id="right"></div>
-<div class="row"><img class="spr" data-a="tada,16,35" alt=""><label for="middle">كليك الوسط: تادا!</label><input class="sw" type="checkbox" id="middle"></div>
-<div class="sl"><label for="clickSize">الحجم</label><output for="clickSize"></output><input type="range" id="clickSize" min="50" max="200" step="10" data-u="%"></div>
-</section>
-<section class="teal"><h2>الوجه النعسان</h2>
-<div class="row"><img class="spr" data-a="sleep,48,30" alt=""><label for="sleep">ينام إذا تركت الماوس</label><input class="sw" type="checkbox" id="sleep"></div>
+<div class="sl"><label for="spacing">المسافة بين الأشكال</label><output for="spacing"></output><input type="range" id="spacing" min="6" max="60" step="2" data-u=" بكسل"></div></div>
+<div class="row" id="followrow"><label for="follow">الكلمة اللي تمشي ويا الماوس</label><input class="sw" type="checkbox" id="follow"></div></section>
+<section class="teal"><h2>عند ترك الماوس</h2>
+<div class="row"><label for="sleep">يطلع المؤثر إذا تركت الماوس</label><input class="sw" type="checkbox" id="sleep"></div>
 <div data-need="sleep">
-<div class="sl"><label for="sleepAfter">ينام بعد</label><output for="sleepAfter"></output><input type="range" id="sleepAfter" min="2" max="60" step="1" data-u=" ثانية"></div>
-<div class="sl"><label for="sleepSize">الحجم</label><output for="sleepSize"></output><input type="range" id="sleepSize" min="50" max="200" step="10" data-u="%"></div>
-</div></section>
-<section class="blue wide"><h2>التشغيل</h2>
+<div class="sl"><label for="sleepAfter">يطلع بعد</label><output for="sleepAfter"></output><input type="range" id="sleepAfter" min="2" max="60" step="1" data-u=" ثانية"></div>
+<div class="sl"><label for="sleepSize">الحجم</label><output for="sleepSize"></output><input type="range" id="sleepSize" min="50" max="200" step="10" data-u="%"></div></div></section>
+<section class="blue"><h2>التشغيل</h2>
 <div class="row"><label for="autostart">يشتغل مع وندوز<small>يبدأ بهدوء يم الساعة بدون ما يفتح هاي الشاشة</small></label><input class="sw" type="checkbox" id="autostart"></div>
-<div class="row"><label for="pauseFullscreen">يوكف بملء الشاشة<small>للألعاب والأفلام</small></label><input class="sw" type="checkbox" id="pauseFullscreen"></div>
-</section>
+<div class="row"><label for="pauseFullscreen">يوكف بملء الشاشة<small>للألعاب والأفلام</small></label><input class="sw" type="checkbox" id="pauseFullscreen"></div></section>
 </main>
 <footer><p>تكدر تغلق هاي الشاشة والبرنامج يبقى شغال يم الساعة. الإصدار <span id="ver"></span></p>
 <button class="btn gold" id="reset"><span>الإعدادات الافتراضية</span></button><button class="btn red" id="quit"><span>خروج</span></button></footer>
 <div id="toast" role="status"></div>
 <script>
 "use strict";
-const $=i=>document.getElementById(i),token=location.hash.slice(1);let S=null,tt=0,gone=false;
-const checks=["trail","star","banana","duck","poof","onlyArrow","left","right","middle","sleep","pauseFullscreen"],ranges=["trailSize","spacing","clickSize","sleepAfter","sleepSize"];
-function toast(m,bad){const t=$("toast");t.textContent=m;t.className=bad?"on bad":"on";clearTimeout(tt);tt=setTimeout(()=>t.className=bad?"bad":"",bad?6000:1800)}
-async function api(p,body){let r;try{r=await fetch("/api/"+p,{method:body?"POST":"GET",headers:{"X-Token":token},body:body?JSON.stringify(body):undefined})}catch{throw Error("البرنامج مو شغال. افتحه من جديد.")}
- if(r.status===403)throw Error("هاي الشاشة قديمة. افتح الإعدادات من الأيقونة يم الساعة.");const j=await r.json();if(!r.ok)throw Error(j.error);return j}
+const $=i=>document.getElementById(i),token=location.hash.slice(1);let S=null,tt=0,gone=false,drag=false,shown="";
+const checks=["trail","onlyArrow","follow","sleep","sound","pauseFullscreen"],ranges=["trailSize","spacing","clickSize","sleepAfter","sleepSize","volume"];
+const J=[["left","كليك يسار"],["right","كليك يمين"],["middle","كليك الوسط"],["sleep","عند ترك الماوس"]];
+function el(t,p,...k){const e=document.createElement(t);for(const[a,v]of Object.entries(p||{}))a in e&&a!=="list"?e[a]=v:e.setAttribute(a,v);e.append(...k);return e}
+function toast(m,bad,stay){const t=$("toast");t.textContent=m;t.className=bad?"on bad":"on";clearTimeout(tt);if(!stay)tt=setTimeout(()=>t.className=bad?"bad":"",bad?7000:2200)}
+async function api(p,body,raw){let r;try{r=await fetch("/api/"+p,{method:body===undefined?"GET":"POST",headers:{"X-Token":token},body:body===undefined?undefined:body instanceof Blob||body instanceof ArrayBuffer?body:JSON.stringify(body)})}catch{throw Error("البرنامج مو شغال. افتحه من جديد.")}
+ if(r.status===403)throw Error("هاي الشاشة قديمة. افتح الإعدادات من الأيقونة يم الساعة.");if(raw&&r.ok)return r.arrayBuffer();const j=await r.json();if(!r.ok)throw Error(j.error);return j}
+let chain=Promise.resolve();
+function queue(f){const p=chain.then(async()=>{try{return await f()}catch(e){toast(e.message,true);if(S){shown="";show(S)}}});chain=p;return p}
+const send=(p,body,ok)=>queue(async()=>{show(await api(p,body));if(ok)toast(ok)});
+async function busy(b,p){b.setAttribute("aria-busy","true");try{await p}finally{b.removeAttribute("aria-busy")}}
+const url=(p,s,i)=>`/pack/${p}/fx/${s}/${String(i).padStart(2,"0")}.png`;
+const still=matchMedia("(prefers-reduced-motion: reduce)").matches,anims=new Set;
+function sprite(pack,q){const im=el("img",{className:"spr",alt:""});if(!q)return el("span",{className:"spr"});const mid=url(pack,q.id,Math.max(1,Math.ceil(q.n/2)));im.src=mid;
+ if(q.n>1&&!still){const a={im,q,pack,i:0,mid,next:0,f:null};anims.add(a)}return im}
+function step(t){if(!document.hidden)for(const a of anims){if(!a.im.isConnected){anims.delete(a);continue}if(t<a.next)continue;
+ if(!a.f)a.f=Array.from({length:a.q.n},(_,i)=>{const x=new Image;x.src=url(a.pack,a.q.id,i+1);return x});
+ a.next=t+Math.max(45,(a.q.ms||32)*1.6);a.i=(a.i+1)%(a.q.n+(a.q.n<40?12:0));const x=a.f[a.i];if(!x)a.im.src=a.mid;else if(x.complete)a.im.src=x.src}
+ if(!gone)requestAnimationFrame(step)}
+requestAnimationFrame(step);
 function label(r){r.parentNode.querySelector("output").textContent=r.value+r.dataset.u}
 function show(s){S=s;const c=s.config;
- for(const k of checks)$(k).checked=c[k];for(const k of ranges){if(document.activeElement!==$(k)||!drag){$(k).value=c[k]}label($(k))}
- for(const d of document.querySelectorAll("[data-need]"))d.className=c[d.dataset.need]?"":"off";
+ for(const k of checks)$(k).checked=c[k];for(const k of ranges){if(!drag)$(k).value=c[k];label($(k))}
+ for(const d of document.querySelectorAll("[data-need]"))d.classList.toggle("off",!c[d.dataset.need]);
  $("autostart").checked=s.autostart;$("power").setAttribute("aria-pressed",c.enabled);$("power").firstChild.textContent=c.enabled?"المؤثرات شغالة":"المؤثرات واكفة";
- $("st").textContent=c.enabled?"شغال هسه":"واكف مؤقتاً";$("curst").textContent=s.cursors?"مركبة هسه":"مو مركبة";
- $("old").hidden=!s.oldScript;$("notice").hidden=!s.notice;$("notice").textContent=s.notice;$("ver").textContent=s.version}
-let drag=false,chain=Promise.resolve();
-function send(p,body,ok){chain=chain.then(async()=>{try{show(await api(p,body));if(ok)toast(ok)}catch(e){toast(e.message,true);if(S)show(S)}});return chain}
+ $("old").hidden=!s.oldScript;$("notice").hidden=!s.notice;$("notice").textContent=s.notice;$("ver").textContent=`${s.version} (${s.bits} بت)`;
+ const key=JSON.stringify([s.packs,c.effects,c.cursors]);if(key===shown)return;shown=key;lib(s);fx(s.packs.find(p=>p.id===c.effects)||s.packs[0]);convert()}
+function lib(s){const c=s.config;$("packs").replaceChildren(...s.packs.map(p=>{const nc=Object.keys(p.cursors).length,own=p.id!=="builtin",cur=c.cursors===p.id||c.effects===p.id;
+ const bits=[nc&&nc+" مؤشر",p.seqs.length&&p.seqs.length+" مؤثر",p.sounds.length&&p.sounds.length+" صوت"].filter(Boolean).join("، ");
+ const use=el("button",{className:"btn blue"},el("span",{},"شغّل هذا البكج"));use.setAttribute("aria-pressed",cur);use.onclick=()=>busy(use,send("use",{id:p.id},"اشتغل: "+p.name));
+ const acts=el("div",{className:"acts"},use);
+ if(own){const d=el("button",{className:"btn red"},el("span",{},"احذف"));d.onclick=()=>confirm(`تحذف "${p.name}" من البرنامج؟`)&&busy(d,send("delete",{id:p.id},"انحذف البكج"));acts.append(d)}
+ const notes=[...p.notes,...p.sounds.filter(x=>x.bad).map(x=>"ما انقرا الصوت: "+x.name)];
+ const card=el("div",{className:"pack"+(cur?" cur":"")},el("h3",{},el("bdi",{},p.name),el("small",{},bits)));
+ if(p.shots.length)card.append(el("div",{className:"shots"},...p.shots.map(r=>el("img",{src:`/pack/${p.id}/shot/${r}.png`,alt:r,title:r,loading:"lazy"}))));
+ else if(p.seqs.length)card.append(el("div",{className:"shots"},...p.seqs.slice(0,10).map(q=>el("img",{src:url(p.id,q.id,Math.ceil(q.n/2)),alt:q.name,title:q.name}))));
+ if(notes.length)card.append(el("ul",{},...notes.map(n=>el("li",{},n))));card.append(acts);return card}))}
+function pick(list,val,none,lab,on){const s=el("select",{},el("option",{value:""},none),...list.map(x=>el("option",{value:x.id},x.name||x.id)));s.value=val||"";s.setAttribute("aria-label",lab);s.onchange=()=>on(s.value);return s}
+function fx(p){const id=p.id,good=p.sounds.filter(x=>x.ready);
+ $("jobs").replaceChildren(...J.map(([k,n])=>{const b=el("button",{className:"ico",disabled:!p.audio[k]||!good.length,title:"اسمع الصوت"});b.setAttribute("aria-label","اسمع صوت "+n);b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>';b.onclick=()=>queue(()=>api("play",{id,sound:p.audio[k]}));
+  return el("div",{className:"job"},sprite(id,p.seqs.find(q=>q.id===p.click[k])),el("b",{},n),el("div",{},pick(p.seqs,p.click[k],"بدون مؤثر","مؤثر "+n,v=>send("edit",{id,click:{[k]:v}},"انحفظ")),pick(good,p.audio[k],"بدون صوت","صوت "+n,v=>send("edit",{id,audio:{[k]:v}},"انحفظ")),b))}));
+ $("tiles").replaceChildren(...p.seqs.map(q=>{const on=p.trail.includes(q.id),t=el("button",{className:"tile"},sprite(id,q),q.name);t.setAttribute("aria-pressed",on);t.onclick=()=>send("edit",{id,trail:on?p.trail.filter(x=>x!==q.id):[...p.trail,q.id]},"انحفظ");return t}));
+ $("followrow").hidden=!p.follow.length;$("nosnd").hidden=!!p.sounds.length}
+// The browser can decode every common format; Windows then gets plain wav.
+function wav(b){const n=b.length,o=new DataView(new ArrayBuffer(44+n*4)),w=(p,s)=>[...s].forEach((c,i)=>o.setUint8(p+i,c.charCodeAt()));w(0,"RIFF");o.setUint32(4,36+n*4,true);w(8,"WAVEfmt ");o.setUint32(16,16,true);o.setUint16(20,1,true);o.setUint16(22,2,true);o.setUint32(24,44100,true);o.setUint32(28,176400,true);o.setUint16(32,4,true);o.setUint16(34,16,true);w(36,"data");o.setUint32(40,n*4,true);
+ const L=b.getChannelData(0),R=b.getChannelData(1);for(let i=0;i<n;i++){o.setInt16(44+i*4,Math.max(-1,Math.min(1,L[i]))*32767,true);o.setInt16(46+i*4,Math.max(-1,Math.min(1,R[i]))*32767,true)}return o.buffer}
+async function decode(raw){const d=await new OfflineAudioContext(2,1,44100).decodeAudioData(raw),n=Math.min(Math.ceil(d.duration*44100),441000);if(!n)throw 0;const c=new OfflineAudioContext(2,n,44100),s=c.createBufferSource();s.buffer=d;s.connect(c.destination);s.start();return wav(await c.startRendering())}
+let converting=false;
+async function convert(){if(converting)return;converting=true;try{for(;;){let job;for(const p of S.packs)for(const s of p.sounds)if(!s.ready&&!s.bad&&!job)job=[p.id,s.id];if(!job)break;
+ const q=`sound?pack=${job[0]}&id=${job[1]}`,raw=await api(q,undefined,true);let out;try{out=await decode(raw)}catch{out=new ArrayBuffer(0)}show(await api(q,out))}}catch(e){toast(e.message,true)}finally{converting=false}}
+async function add(f){if(!f)return;if(!/\.zip$/i.test(f.name))return toast("لازم يكون ملف ZIP. إذا هو RAR أو 7Z، فكه واضغطه ZIP.",true);if(f.size>80<<20)return toast("الملف أكبر من 80 ميكابايت.",true);
+ toast("جاري قراءة الملف…",false,true);await busy($("add"),queue(async()=>{const got=await api("import?name="+encodeURIComponent(f.name.replace(/\.zip$/i,"").replace(/_/g," ")),f);show(await api("state"));toast(got.length>1?`انضافت ${got.length} بكجات. اختار واحد وشغله.`:"انضاف البكج. اضغط شغّل هذا البكج.")}))}
+$("add").onclick=()=>$("file").click();$("file").onchange=async e=>{const f=e.target.files[0];await add(f);e.target.value=""};
+let depth=0;addEventListener("dragenter",e=>{e.preventDefault();depth++;$("drop").className="over"});addEventListener("dragleave",()=>{if(--depth<=0){depth=0;$("drop").className=""}});addEventListener("dragover",e=>e.preventDefault());
+addEventListener("drop",async e=>{e.preventDefault();depth=0;$("drop").className="";for(const f of[...e.dataTransfer.files])await add(f)});
 for(const k of checks)$(k).onchange=e=>send("config",{[k]:e.target.checked},"انحفظ");
 for(const k of ranges){$(k).oninput=e=>{drag=true;label(e.target)};$(k).onchange=e=>{drag=false;send("config",{[k]:+e.target.value},"انحفظ")}}
 $("autostart").onchange=e=>send("autostart",{on:e.target.checked},e.target.checked?"راح يشتغل مع وندوز":"ما راح يشتغل مع وندوز");
 $("power").onclick=()=>S&&send("config",{enabled:!S.config.enabled});
-$("reset").onclick=()=>S&&confirm("ترجع كل إعدادات المؤثرات للافتراضي؟")&&send("config",S.defaults,"رجعت الإعدادات الافتراضية");
-async function busy(b,p){b.setAttribute("aria-busy","true");await p;b.removeAttribute("aria-busy")}
-$("apply").onclick=e=>busy(e.currentTarget,send("cursors",{on:true},"تركبت المؤشرات"));
-$("restore").onclick=e=>busy(e.currentTarget,send("cursors",{on:false},"رجعت مؤشراتك"));
-$("quit").onclick=async()=>{try{await api("quit",{});gone=true;document.body.textContent="انغلق البرنامج. تكدر تغلق هاي الشاشة."}catch(e){toast(e.message,true)}};
-for(const n of "normal help working busy precision text handwriting unavailable vert horz dgn1 dgn2 move alternate link pin person".split(" ")){const l=document.createElement("li"),i=new Image;i.src="/img/preview/"+n+".png";i.alt="";l.append(i);$("curs").append(l)}
-const still=matchMedia("(prefers-reduced-motion: reduce)").matches;
-for(const im of document.querySelectorAll("[data-a]")){const[n,c,ms]=im.dataset.a.split(","),f=Array.from({length:+c},(_,i)=>{const x=new Image;x.src=`/fx/${n}${String(i+1).padStart(2,"0")}.png`;return x});const mid=f[Math.floor(c/2)-1];im.src=mid.src;
- if(!still){let i=0;const hold=n==="sleep"?0:12;setInterval(()=>{if(gone||document.hidden)return;i=(i+1)%(f.length+hold);const x=i<f.length?f[i]:mid;if(x.complete)im.src=x.src},ms*1.6)}}
-async function refresh(){if(gone||drag)return;try{show(await api("state"))}catch(e){toast(e.message,true);$("st").textContent="مو متصل"}}
+$("reset").onclick=()=>S&&confirm("ترجع الأحجام والخيارات للافتراضي؟ البكجات تبقى.")&&send("config",S.defaults,"رجعت الإعدادات الافتراضية");
+$("restore").onclick=e=>busy(e.currentTarget,send("restore",{},"رجعت مؤشرات النظام"));
+$("quit").onclick=()=>queue(async()=>{await api("quit",{});gone=true;document.body.textContent="انغلق البرنامج. تكدر تغلق هاي الشاشة."});
+function refresh(){if(!gone&&!drag&&!converting)queue(async()=>show(await api("state")))}
 refresh();addEventListener("focus",refresh);
 </script></body></html>

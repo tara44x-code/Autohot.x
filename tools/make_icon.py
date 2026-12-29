@@ -1,4 +1,4 @@
-"""Render the icon and write icon.png, icon.ico and rsrc_windows_amd64.syso."""
+"""Render the icon and write icon.png, icon.ico and the rsrc_windows_*.syso files."""
 import struct, io, pathlib
 from PIL import Image
 from playwright.sync_api import sync_playwright
@@ -37,8 +37,8 @@ def node(key, val=b'', kids=b'', text=False):
     if kids: b = pad(b) + kids
     return struct.pack('<HHH', len(b), len(val) // 2 if text else len(val), 1 if text else 0) + b[6:]
 strs = b''.join(pad(node(k, (v + '\0').encode('utf-16le'), text=True)) for k, v in {
-    'FileDescription': 'Autohot.x mouse effects', 'FileVersion': '1.0.0.0', 'InternalName': 'Autohot.x', 'OriginalFilename': 'Autohot.x.exe', 'ProductName': 'Autohot.x', 'ProductVersion': '1.0.0.0'}.items())
-fixed = struct.pack('<13I', 0xFEEF04BD, 0x10000, 0x10000, 0, 0x10000, 0, 0x3F, 0, 0x40004, 1, 0, 0, 0)
+    'FileDescription': 'Autohot.x mouse effects', 'FileVersion': '1.1.0.0', 'InternalName': 'Autohot.x', 'OriginalFilename': 'Autohot.x.exe', 'ProductName': 'Autohot.x', 'ProductVersion': '1.1.0.0'}.items())
+fixed = struct.pack('<13I', 0xFEEF04BD, 0x10000, 0x10001, 0, 0x10001, 0, 0x3F, 0, 0x40004, 1, 0, 0, 0)
 ver = node('VS_VERSION_INFO', fixed, pad(node('StringFileInfo', kids=node('040904B0', kids=strs, text=True), text=True)) + node('VarFileInfo', kids=node('Translation', struct.pack('<HH', 0x409, 1200)), text=True))
 res = {3: {i + 1: data[s] for i, s in enumerate(data)}, 14: {1: group}, 16: {1: ver}, 24: {1: manifest}}
 n = sum(map(len, res.values()))
@@ -54,12 +54,13 @@ for t, items in res.items():
         d4 += struct.pack('<IIII', blob + len(blobs), len(v), 0, 0)
         blobs += v + bytes(-len(v) % 8); j += 1
 sec = d1 + d2 + d3 + d4 + blobs
-rels = b''.join(struct.pack('<IIH', r, 0, 3) for r in rel)  # ADDR32NB
 raw = 20 + 40
-coff = struct.pack('<HHIIIHH', 0x8664, 1, 0, raw + len(sec) + len(rels), 1, 0, 0)
-coff += struct.pack('<8sIIIIIIHHI', b'.rsrc', 0, 0, len(sec), raw, raw + len(sec), 0, len(rel), 0, 0x40000040)
-coff += sec + rels + struct.pack('<8sIhHBB', b'.rsrc', 0, 1, 0, 3, 0) + struct.pack('<I', 4)
-(root/'rsrc_windows_amd64.syso').write_bytes(coff)
+for arch, machine, kind in (('amd64', 0x8664, 3), ('386', 0x14C, 7)):  # address-relative relocations
+    rels = b''.join(struct.pack('<IIH', r, 0, kind) for r in rel)
+    coff = struct.pack('<HHIIIHH', machine, 1, 0, raw + len(sec) + len(rels), 1, 0, 0)
+    coff += struct.pack('<8sIIIIIIHHI', b'.rsrc', 0, 0, len(sec), raw, raw + len(sec), 0, len(rel), 0, 0x40000040)
+    coff += sec + rels + struct.pack('<8sIhHBB', b'.rsrc', 0, 1, 0, 3, 0) + struct.pack('<I', 4)
+    (root/f'rsrc_windows_{arch}.syso').write_bytes(coff)
 sheet = Image.new('RGB', (420, 280), '#d8dde6'); x = 0
 sheet.paste(ims[256], (0, 0), ims[256])
 for k, s in enumerate((64, 48, 32, 24, 20, 16)): sheet.paste(ims[s], (290, [0, 70, 125, 165, 195, 220][k]), ims[s])

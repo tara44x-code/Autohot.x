@@ -49,7 +49,7 @@ var (
 	pGetForegroundWindow   = user32.NewProc("GetForegroundWindow")
 	pSetForegroundWindow   = user32.NewProc("SetForegroundWindow")
 	pGetWindowRect         = user32.NewProc("GetWindowRect")
-	pGetWindowLongPtr      = user32.NewProc("GetWindowLongPtrW")
+	pGetWindowLongPtr      = user32.NewProc("GetWindowLongW")
 	pRegisterRawInput      = user32.NewProc("RegisterRawInputDevices")
 	pGetRawInputData       = user32.NewProc("GetRawInputData")
 	pRegisterWindowMessage = user32.NewProc("RegisterWindowMessageW")
@@ -97,7 +97,6 @@ type msgT struct {
 	LParam  uintptr
 	Time    uint32
 	Pt      point
-	Private uint32
 }
 type rawInputDevice struct {
 	Page, Usage uint16
@@ -146,19 +145,6 @@ type notifyIconData struct {
 	GUID             [16]byte
 	BalloonIcon      uintptr
 }
-
-// Compile-time proof that these match the 64-bit Windows SDK layouts.
-var (
-	_ [80]byte  = [unsafe.Sizeof(wndClassEx{})]byte{}
-	_ [48]byte  = [unsafe.Sizeof(msgT{})]byte{}
-	_ [16]byte  = [unsafe.Sizeof(rawInputDevice{})]byte{}
-	_ [48]byte  = [unsafe.Sizeof(rawMouse{})]byte{}
-	_ [28]byte  = [unsafe.Offsetof(rawMouse{}.Buttons)]byte{}
-	_ [24]byte  = [unsafe.Sizeof(cursorInfo{})]byte{}
-	_ [40]byte  = [unsafe.Sizeof(monitorInfo{})]byte{}
-	_ [40]byte  = [unsafe.Sizeof(bitmapInfoHeader{})]byte{}
-	_ [976]byte = [unsafe.Sizeof(notifyIconData{})]byte{}
-)
 
 const (
 	wmDestroy       = 0x0002
@@ -250,12 +236,17 @@ func reloadCursors() error {
 
 // ---------- App ----------
 
+type change struct {
+	cfg Config
+	fx  *FX
+}
+
 type win struct {
 	app     *app
 	dir     string
-	cursors *cursorPack
+	cursors cursorSetter
 	hwnd    atomic.Uintptr
-	pending atomic.Pointer[Config]
+	pending atomic.Pointer[change]
 	engine  *Engine
 	inst    uintptr
 	overlay uintptr
@@ -329,14 +320,25 @@ func (w *win) SetAutostart(on bool) error {
 	return r.Set(runKey, runName, regVal{Type: regSZ, Str: w.runCommand()})
 }
 
-func (w *win) CursorsActive() bool { return w.cursors.Active() }
-func (w *win) SetCursors(on bool) error {
-	defer func() { pPostMessage.Call(w.hwnd.Load(), wmConfig, 0, 0) }()
-	if on {
-		return w.cursors.Apply()
-	}
+func (w *win) ApplyCursors(dir string, p *Pack) error {
+	defer w.forgetV1()
+	return w.cursors.Apply(dir, p)
+}
+func (w *win) RestoreCursors() error {
+	defer w.forgetV1()
 	return w.cursors.Restore()
 }
+
+// forgetV1 clears what version 1.0 installed, once nothing points at it.
+func (w *win) forgetV1() {
+	old := filepath.Join(w.dir, "cursors")
+	if v, ok := (hkcu{}).Get(cursorKey, "Arrow"); ok && !strings.HasPrefix(strings.ToLower(v.Str), strings.ToLower(old+`\`)) {
+		_ = os.RemoveAll(old)
+		_ = os.Remove(filepath.Join(w.dir, "previous-cursors.json"))
+	}
+}
+
+func (w *win) Play(pcm []byte) { play(pcm) }
 
 func (w *win) OldScriptRunning() bool {
 	cls := u16("AutoHotkey")
@@ -356,8 +358,8 @@ func (w *win) OldScriptRunning() bool {
 }
 
 // Both run on other goroutines, so they only post to the window's own thread.
-func (w *win) ConfigChanged(c Config) {
-	w.pending.Store(&c)
+func (w *win) Changed(c Config, fx *FX) {
+	w.pending.Store(&change{c, fx})
 	pPostMessage.Call(w.hwnd.Load(), wmConfig, 0, 0)
 }
 func (w *win) Quit() { pPostMessage.Call(w.hwnd.Load(), wmClose, 0, 0) }
@@ -366,7 +368,7 @@ func (w *win) openUI() {
 	u := w.app.url()
 	go func() {
 		// Edge ships with Windows and can show the page as a plain window.
-		r, _, _ := pShellExecute.Call(0, uintptr(unsafe.Pointer(u16("open"))), uintptr(unsafe.Pointer(u16("msedge.exe"))), uintptr(unsafe.Pointer(u16("--app="+u+" --window-size=980,860"))), 0, 1)
+		r, _, _ := pShellExecute.Call(0, uintptr(unsafe.Pointer(u16("open"))), uintptr(unsafe.Pointer(u16("msedge.exe"))), uintptr(unsafe.Pointer(u16("--app="+u+" --window-size=980,900"))), 0, 1)
 		if r <= 32 {
 			pShellExecute.Call(0, uintptr(unsafe.Pointer(u16("open"))), uintptr(unsafe.Pointer(u16(u))), 0, 0, 1)
 		}
@@ -381,6 +383,17 @@ func monitorRect(h uintptr) rect {
 	mi := monitorInfo{Size: 40}
 	pGetMonitorInfo.Call(h, uintptr(unsafe.Pointer(&mi)))
 	return mi.Monitor
+}
+
+// A POINT goes by value: one register on 64-bit, two stack slots on 32-bit.
+func monitorAt(p point) uintptr {
+	var m uintptr
+	if unsafe.Sizeof(m) == 8 {
+		m, _, _ = pMonitorFromPoint.Call(uintptr(uint64(uint32(p.X))|uint64(uint32(p.Y))<<32), 2)
+	} else {
+		m, _, _ = pMonitorFromPoint.Call(uintptr(p.X), uintptr(p.Y), 2)
+	}
+	return m
 }
 
 func fullscreen() bool {
@@ -421,9 +434,9 @@ func (w *win) input() (Input, bool) {
 		w.fsAt = now
 		w.fsOn = w.engine.cfg.PauseFullscreen && fullscreen()
 	}
-	ci := cursorInfo{Size: 24}
+	ci := cursorInfo{Size: uint32(unsafe.Sizeof(cursorInfo{}))}
 	pGetCursorInfo.Call(uintptr(unsafe.Pointer(&ci)))
-	m, _, _ := pMonitorFromPoint.Call(uintptr(uint32(p.X))|uintptr(uint32(p.Y))<<32, 2)
+	m := monitorAt(p)
 	return Input{Now: now, X: int(p.X), Y: int(p.Y), Arrow: ci.Flags&1 != 0 && !w.busyIDs[ci.Cursor],
 		Hidden: w.fsOn || !w.engine.cfg.Enabled, Screen: toRect(monitorRect(m))}, true
 }
@@ -436,6 +449,9 @@ func (w *win) tick() {
 		return
 	}
 	w.engine.Tick(in)
+	if w.engine.fellAsleep {
+		play(w.engine.fx.Audio["sleep"])
+	}
 	w.paint(in.Now)
 	n := w.engine.NextTick(in.Now)
 	if !w.engine.cfg.Enabled {
@@ -504,7 +520,7 @@ func (w *win) paint(now int64) {
 func (w *win) rawInput(lp uintptr) {
 	var ri rawMouse
 	n := uint32(unsafe.Sizeof(ri))
-	r, _, _ := pGetRawInputData.Call(lp, 0x10000003, uintptr(unsafe.Pointer(&ri)), uintptr(unsafe.Pointer(&n)), 24)
+	r, _, _ := pGetRawInputData.Call(lp, 0x10000003, uintptr(unsafe.Pointer(&ri)), uintptr(unsafe.Pointer(&n)), unsafe.Offsetof(ri.Flags))
 	// While hidden (a fullscreen game) the 500 ms timer decides when to come back.
 	if int32(r) <= 0 || ri.Type != 0 || !w.engine.cfg.Enabled || w.engine.hidden {
 		return
@@ -526,7 +542,9 @@ func (w *win) rawInput(lp uintptr) {
 		w.fsAt = 0 // look again now: a game may have just opened or closed
 		if in, ok := w.input(); ok {
 			w.engine.Tick(in)
-			w.engine.Click(btn, in.X, in.Y, in.Now)
+			if w.engine.Click(btn, in.X, in.Y, in.Now) {
+				play(w.engine.fx.Audio[btn])
+			}
 			w.paint(in.Now)
 		}
 	}
@@ -597,9 +615,7 @@ func (w *win) wndProc(h, m, wp, lp uintptr) uintptr {
 	case wmConfig:
 		w.loadPointers()
 		if c := w.pending.Swap(nil); c != nil {
-			if err := w.engine.setConfig(*c); err != nil {
-				alert(err.Error())
-			}
+			w.engine.set(c.cfg, c.fx)
 			w.fsAt = 0
 			w.setTimer(15)
 		}
@@ -651,7 +667,7 @@ func (w *win) loadPointers() {
 func (w *win) run(startup bool) error {
 	w.inst, _, _ = pGetModuleHandle.Call(0)
 	name := u16(className)
-	wc := wndClassEx{Size: 80, WndProc: syscall.NewCallback(w.wndProc), Instance: w.inst, ClassName: name}
+	wc := wndClassEx{Size: uint32(unsafe.Sizeof(wndClassEx{})), WndProc: syscall.NewCallback(w.wndProc), Instance: w.inst, ClassName: name}
 	if r, _, err := pRegisterClassEx.Call(uintptr(unsafe.Pointer(&wc))); r == 0 {
 		return err
 	}
@@ -671,15 +687,17 @@ func (w *win) run(startup bool) error {
 	msg, _, _ := pRegisterWindowMessage.Call(uintptr(unsafe.Pointer(u16("TaskbarCreated"))))
 	w.tbMsg = uint32(msg)
 
-	w.engine, err = newEngine(w.app.config())
-	if w.engine == nil {
-		return err
+	cfg := w.app.config()
+	fx, ferr := w.app.effects(&cfg)
+	if ferr != nil {
+		return ferr
 	}
+	w.engine = newEngine(cfg, fx)
 	w.hwnd.Store(h)
 
 	const inputSink = 0x100
 	rid := rawInputDevice{1, 2, inputSink, h}
-	if r, _, err := pRegisterRawInput.Call(uintptr(unsafe.Pointer(&rid)), 1, 16); r == 0 {
+	if r, _, err := pRegisterRawInput.Call(uintptr(unsafe.Pointer(&rid)), 1, unsafe.Sizeof(rid)); r == 0 {
 		return err
 	}
 
@@ -688,7 +706,7 @@ func (w *win) run(startup bool) error {
 	if icon == 0 {
 		icon, _, _ = pLoadIcon.Call(0, 32512)
 	}
-	w.tray = notifyIconData{Size: 976, Hwnd: h, ID: 1, CallbackMessage: wmTray, Icon: icon}
+	w.tray = notifyIconData{Size: uint32(unsafe.Sizeof(notifyIconData{})), Hwnd: h, ID: 1, CallbackMessage: wmTray, Icon: icon}
 	copy(w.tray.Tip[:], syscall.StringToUTF16("Autohot.x"))
 	w.addTray()
 
@@ -731,8 +749,8 @@ func main() {
 		return
 	}
 	w := &win{dir: filepath.Join(base, "Autohot.x"), start: time.Now()}
-	w.cursors = &cursorPack{reg: hkcu{}, dir: filepath.Join(w.dir, "cursors"), backup: filepath.Join(w.dir, "previous-cursors.json"), reload: reloadCursors}
-	w.app = newApp(w, filepath.Join(w.dir, "config.json"))
+	w.cursors = cursorSetter{hkcu{}, reloadCursors}
+	w.app = newApp(w, w.dir)
 	if w.Autostart() {
 		_ = w.installSelf() // a newer download refreshes the autostart copy
 	}

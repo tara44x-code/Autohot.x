@@ -3,14 +3,10 @@
 package main
 
 import (
-	"encoding/json"
-	"errors"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/png"
-	"maps"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -20,17 +16,17 @@ import (
 
 var scr = Rect{0, 0, 1920, 1080}
 
-func eng(t *testing.T, f func(*Config)) *Engine {
+func eng(t testing.TB, f func(*Config)) *Engine {
 	t.Helper()
 	c := defaultConfig()
 	if f != nil {
 		f(&c)
 	}
-	e, err := newEngine(c)
+	fx, err := library{t.TempDir()}.load(c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return e
+	return newEngine(c, fx)
 }
 func in(now int64, x, y int) Input { return Input{Now: now, X: x, Y: y, Arrow: true, Screen: scr} }
 func sweep(e *Engine, n int) int64 {
@@ -54,13 +50,10 @@ func TestTrail(t *testing.T) {
 	if len(e.parts) != 0 || !e.Bounds(now+900).Empty() {
 		t.Fatal("trail must finish")
 	}
-	for name, f := range map[string]func(*Config){
-		"off": func(c *Config) { c.Trail = false }, "none": func(c *Config) { c.Star, c.Banana, c.Duck, c.Poof = false, false, false, false }} {
-		e := eng(t, f)
-		sweep(e, 60)
-		if len(e.parts) != 0 {
-			t.Error(name)
-		}
+	e = eng(t, func(c *Config) { c.Trail = false })
+	sweep(e, 60)
+	if len(e.parts) != 0 {
+		t.Error("off")
 	}
 	e = eng(t, nil) // text pointer: no trail
 	for i := 0; i < 50; i++ {
@@ -86,7 +79,8 @@ func TestCapUnderSpam(t *testing.T) {
 }
 
 func TestClicks(t *testing.T) {
-	e := eng(t, func(c *Config) { c.Right = false })
+	e := eng(t, nil)
+	delete(e.fx.Click, "right")
 	e.Tick(in(0, 50, 50))
 	for i, b := range []string{"left", "right", "middle"} {
 		e.Click(b, 50, 50, 1)
@@ -181,7 +175,7 @@ func TestRenderStaysInBuffer(t *testing.T) {
 
 func TestScale(t *testing.T) {
 	for _, pc := range []int{50, 70, 100, 150, 200} {
-		s, err := loadSprite("bonk07", pc)
+		s, err := loadSprite(library{}.frames(builtinID), "bonk/07.png", pc)
 		if err != nil || s.w != 104*pc/100 || len(s.pix) != s.w*s.h*4 {
 			t.Fatal(pc, err, s.w)
 		}
@@ -192,44 +186,10 @@ type mem map[string]regVal
 
 func (m mem) Get(k, n string) (regVal, bool) { v, ok := m[k+"|"+n]; return v, ok }
 func (m mem) Set(k, n string, v regVal) error {
-	if v.Str == "FAIL" {
-		return errors.New("x")
-	}
 	m[k+"|"+n] = v
 	return nil
 }
 func (m mem) Delete(k, n string) error { delete(m, k+"|"+n); return nil }
-
-func TestCursorsRoundTrip(t *testing.T) {
-	d := t.TempDir()
-	m := mem{cursorKey + "|Arrow": {2, `C:\mine\a.cur`, 0}, cursorKey + "|": {1, "Mine", 0}, cursorKey + "|Scheme Source": {4, "", 2},
-		cursorKey + "|CursorBaseSize": {4, "", 48}}
-	before := maps.Clone(m)
-	n := 0
-	c := &cursorPack{m, filepath.Join(d, "cursors"), filepath.Join(d, "b.json"), func() error { n++; return nil }}
-	for i := 0; i < 2; i++ { // the second Apply must not overwrite the backup
-		if err := c.Apply(); err != nil || !c.Active() {
-			t.Fatal(err)
-		}
-	}
-	for _, r := range cursorRoles {
-		if _, err := os.Stat(m[cursorKey+"|"+r.reg].Str); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := c.Restore(); err != nil || c.Active() || !maps.Equal(m, before) || n != 3 {
-		t.Fatalf("%v %v", err, m)
-	}
-}
-
-func TestCursorsAfterOldInstaller(t *testing.T) {
-	d := t.TempDir()
-	m := mem{cursorKey + "|Arrow": {2, `C:\Windows\Cursors\Goofy Googly\normal.ani`, 0}}
-	c := &cursorPack{m, filepath.Join(d, "cursors"), filepath.Join(d, "b.json"), func() error { return nil }}
-	if err := errors.Join(c.Apply(), c.Restore()); err != nil || !strings.HasSuffix(m[cursorKey+"|Arrow"].Str, "aero_arrow.cur") {
-		t.Fatal(err, m)
-	}
-}
 
 func TestConfigFile(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "x", "c.json")
@@ -237,8 +197,8 @@ func TestConfigFile(t *testing.T) {
 		t.Fatal("first run")
 	}
 	c := defaultConfig()
-	c.Duck = false
-	if err := saveConfig(p, c); err != nil {
+	c.Follow = false
+	if err := writeJSON(p, c); err != nil {
 		t.Fatal(err)
 	}
 	if g, _ := loadConfig(p); g != c {
@@ -254,15 +214,192 @@ func TestConfigFile(t *testing.T) {
 	}
 }
 
+func imp(t *testing.T, l library, f string) []*Pack {
+	t.Helper()
+	b, err := os.ReadFile("/tmp/zips/" + f)
+	if err != nil {
+		t.Skip("sample zips not present")
+	}
+	ps, err := l.importZip(b, strings.TrimSuffix(f, ".zip"))
+	if err != nil {
+		t.Fatal(f, err)
+	}
+	for _, p := range ps {
+		q, err := l.get(p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := defaultConfig()
+		c.Effects = q.ID
+		if _, err := l.load(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return ps
+}
+func (p *Pack) names(ids ...string) string {
+	var o []string
+	for _, id := range ids {
+		if s := p.seq(id); s != nil {
+			o = append(o, s.Name)
+		} else if s := p.sound(id); s != nil {
+			o = append(o, s.Name)
+		} else {
+			o = append(o, "-")
+		}
+	}
+	return strings.Join(o, ",")
+}
+
+func TestImport(t *testing.T) {
+	l := library{t.TempDir()}
+	p := imp(t, l, "script.zip")[0]
+	if len(p.Cursors) != 17 || len(p.Shots) != 17 || len(p.Seqs) != 8 || len(p.Notes) != 0 {
+		t.Errorf("%d %d %d %v", len(p.Cursors), len(p.Shots), len(p.Seqs), p.Notes)
+	}
+	if g := p.names(p.Click["left"], p.Click["right"], p.Click["middle"], p.Click["sleep"]); g != "bonk,honk,tada,sleep" {
+		t.Error(g)
+	}
+	if g := p.names(p.Audio["left"], p.Audio["right"], p.Audio["middle"], p.Audio["sleep"]); g != "bonk,beep,-,snore" {
+		t.Error(g)
+	}
+	if g := p.names(p.Trail...); g != "trailstar,trailbanana,trailduck,trailpoof" || len(p.Follow) != 0 {
+		t.Error(g, p.Follow)
+	}
+	if p.seq(p.Click["middle"]).Ms != 35 {
+		t.Error("speed")
+	}
+
+	for _, f := range []string{"loose.zip", "nested.zip"} {
+		p = imp(t, l, f)[0]
+		var have []string
+		for _, r := range cursorRoles {
+			if p.Cursors[r.reg] != "" {
+				have = append(have, r.reg)
+			}
+		}
+		if g := strings.Join(have, " "); g != "Arrow Help Wait IBeam SizeNWSE Hand" {
+			t.Error(g)
+		}
+		if g := p.names(p.Click["left"], p.Click["right"]) + "|" + p.names(p.Trail...); g != "explosion,splash|trail" {
+			t.Error(g)
+		}
+		if g := p.names(p.Audio["left"], p.Audio["right"], p.Audio["middle"]); g != "click,right,click" {
+			t.Error(g)
+		}
+		if len(p.Notes) != 2 {
+			t.Error(p.Notes)
+		}
+		if q := p.seq(p.Click["left"]); q.N != 6 || q.Ms != 60 {
+			t.Error(q)
+		}
+	}
+	ps := imp(t, l, "two.zip")
+	if len(ps) != 2 || ps[0].Name != "two - Blue" || len(ps[1].Sounds) != 1 {
+		t.Error(len(ps))
+	}
+	es, _ := os.ReadDir(filepath.Dir(l.dir))
+	if len(es) != 1 {
+		t.Error("something was written outside the library", es)
+	}
+	for _, f := range []string{"empty.zip", "bomb.zip"} {
+		b, _ := os.ReadFile("/tmp/zips/" + f)
+		if _, err := l.importZip(b, "x"); err == nil {
+			t.Error(f, "must be refused")
+		}
+	}
+	if _, err := l.importZip([]byte("Rar!"), "x"); err == nil {
+		t.Error("rar")
+	}
+	es, _ = os.ReadDir(l.dir)
+	for _, e := range es {
+		if strings.HasPrefix(e.Name(), "tmp-") {
+			t.Error("left over", e.Name())
+		}
+	}
+}
+
+func FuzzCursor(f *testing.F) {
+	for _, n := range []string{"small.cur"} {
+		if b, err := os.ReadFile("/tmp/cur/" + n); err == nil {
+			f.Add(b)
+		}
+	}
+	f.Fuzz(func(t *testing.T, b []byte) { _, _ = cursorImage(b); parseINF(string(b)); _, _ = wavSamples(b) })
+}
+
+func TestCursorsApplyRestore(t *testing.T) {
+	l := library{t.TempDir()}
+	p := imp(t, l, "loose.zip")[0]
+	m := mem{cursorKey + "|CursorBaseSize": {4, "", 48}, cursorKey + "|Arrow": {2, `C:\mine\a.cur`, 0}}
+	c := cursorSetter{m, func() error { return nil }}
+	if err := c.Apply(l.path(p.ID), p); err != nil {
+		t.Fatal(err)
+	}
+	if v := m[cursorKey+"|Arrow"].Str; v != l.path(p.ID, "cur", "arrow.ani") {
+		t.Error(v)
+	}
+	if v := m[cursorKey+"|SizeAll"].Str; v != `%SystemRoot%\cursors\aero_move.cur` {
+		t.Error("missing role must be Windows' own", v)
+	}
+	if err := c.Restore(); err != nil || m[cursorKey+"|"].Str != "Windows Default" || !strings.HasSuffix(m[cursorKey+"|Arrow"].Str, "aero_arrow.cur") ||
+		m[cursorKey+"|CursorBaseSize"].Num != 48 {
+		t.Error(err, m)
+	}
+	if _, ok := m[schemesKey+"|"+schemeName]; ok {
+		t.Error("scheme left")
+	}
+	for _, r := range cursorRoles {
+		if strings.Contains(m[cursorKey+"|"+r.reg].Str, l.dir) {
+			t.Error(r.reg)
+		}
+	}
+}
+
+func TestDamagedPackFallsBack(t *testing.T) {
+	d := t.TempDir()
+	a := newApp(&fake{}, d)
+	p := imp(t, a.lib, "loose.zip")[0]
+	if err := a.update(func(c *Config) { c.Effects = p.ID }); err != nil || a.cfg.Effects != p.ID {
+		t.Fatal(err)
+	}
+	_ = os.RemoveAll(a.lib.path(p.ID, "fx"))
+	a.fx = nil // as after a restart
+	if err := a.update(func(*Config) {}); err != nil || a.cfg.Effects != builtinID || a.notice == "" {
+		t.Fatal(err, a.cfg.Effects)
+	}
+}
+
+func TestFollowAndStill(t *testing.T) {
+	e := eng(t, nil)
+	e.fx.Follow = e.fx.Trail[:2]
+	e.fx.Click["left"] = &Anim{frames: e.fx.Trail[0].frames[:1], ms: 32}
+	now := sweep(e, 60)
+	if e.word != 1 {
+		t.Error("word", e.word)
+	}
+	e.Click("left", 500, 500, now)
+	if e.Bounds(now+400).Y1 < 500 || len(e.parts) == 0 {
+		t.Error("a single picture must stay visible")
+	}
+	for i := int64(1); i < 200; i++ {
+		e.Tick(in(now+i*15, 690, 300))
+	}
+	if e.word != 0 || len(e.parts) != 0 {
+		t.Error("must hide")
+	}
+}
+
 func TestServerLocked(t *testing.T) {
-	a := newApp(&fake{}, filepath.Join(t.TempDir(), "c.json"))
+	a := newApp(&fake{}, t.TempDir())
 	a.host = "127.0.0.1:5"
+	h := a.handler()
 	do := func(method, path, host, tok, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Host = host
 		r.Header.Set("X-Token", tok)
 		w := httptest.NewRecorder()
-		a.handler().ServeHTTP(w, r)
+		h.ServeHTTP(w, r)
 		return w
 	}
 	for _, x := range []struct {
@@ -271,22 +408,21 @@ func TestServerLocked(t *testing.T) {
 	}{
 		{"GET", "/", a.host, "", "", 200}, {"GET", "/", "evil.com", a.token, "", 403},
 		{"GET", "/api/state", a.host, "", "", 403}, {"GET", "/api/state", a.host, a.token, "", 200},
-		{"POST", "/api/autostart", a.host, "bad", `{"on":true}`, 403}, {"POST", "/api/autostart", a.host, a.token, `{}`, 400},
-		{"POST", "/api/config", a.host, a.token, `{"duck":false,"clickSize":900}`, 200}, {"POST", "/api/config", a.host, a.token, `nope`, 400},
-		{"GET", "/fx/bonk01.png", a.host, "", "", 200}, {"GET", "/fx/../ui.html", a.host, "", "", 307},
+		{"POST", "/api/import", a.host, "bad", "x", 403}, {"POST", "/api/import", a.host, a.token, "x", 400},
+		{"POST", "/api/autostart", a.host, a.token, `{}`, 400}, {"POST", "/api/config", a.host, a.token, `nope`, 400},
+		{"POST", "/api/config", a.host, a.token, `{"follow":false,"clickSize":900,"effects":"../x"}`, 200},
+		{"POST", "/api/use", a.host, a.token, `{"id":"../../x"}`, 400}, {"POST", "/api/delete", a.host, a.token, `{"id":"builtin"}`, 400},
+		{"POST", "/api/delete", a.host, a.token, `{"id":".."}`, 400},
+		{"GET", "/pack/builtin/fx/bonk/01.png", a.host, "", "", 200}, {"GET", "/pack/builtin/fx/bonk/../../x.png", a.host, "", "", 307},
+		{"GET", "/pack/aaaaaaaaaaaa/shot/pack.json", a.host, "", "", 404}, {"GET", "/pack/..%2f..%2f/fx/a/01.png", a.host, "", "", 404},
 	} {
 		if w := do(x.m, x.p, x.h, x.tok, x.b); w.Code != x.code {
-			t.Errorf("%s %s: %d", x.m, x.p, w.Code)
+			t.Errorf("%s %s %s: %d", x.m, x.p, x.b, w.Code)
 		}
 	}
-	if c := a.config(); c.Duck || !c.Star || c.ClickSize != 200 {
+	if c := a.config(); c.Follow || !c.Trail || c.ClickSize != 200 || c.Effects != builtinID {
 		t.Error("partial update", c)
 	}
-	var s map[string]any
-	if json.Unmarshal(do("GET", "/api/state", a.host, a.token, "").Body.Bytes(), &s) != nil || s["autostart"] != false {
-		t.Error(s)
-	}
-	_ = http.StatusOK
 }
 
 // Writes a picture of real engine output for a human to look at.
@@ -323,7 +459,7 @@ func TestPicture(t *testing.T) {
 }
 
 func BenchmarkFrame(b *testing.B) {
-	e, _ := newEngine(defaultConfig())
+	e := eng(b, nil)
 	now := sweep(e, 60)
 	bd := e.Bounds(now)
 	buf := make([]byte, bd.W()*bd.H()*4)

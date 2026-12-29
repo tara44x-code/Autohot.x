@@ -11,31 +11,27 @@ type Config struct {
 	Enabled         bool `json:"enabled"`
 	PauseFullscreen bool `json:"pauseFullscreen"`
 
-	Trail     bool `json:"trail"`
-	Star      bool `json:"star"`
-	Banana    bool `json:"banana"`
-	Duck      bool `json:"duck"`
-	Poof      bool `json:"poof"`
-	OnlyArrow bool `json:"onlyArrow"`
-	TrailSize int  `json:"trailSize"` // percent
-	Spacing   int  `json:"spacing"`   // pixels between particles
+	Effects string `json:"effects"` // pack whose effects and sounds play
+	Cursors string `json:"cursors"` // pack whose pointers are installed, "" = Windows
 
-	Left      bool `json:"left"`
-	Right     bool `json:"right"`
-	Middle    bool `json:"middle"`
-	ClickSize int  `json:"clickSize"`
-
+	Trail      bool `json:"trail"`
+	OnlyArrow  bool `json:"onlyArrow"`
+	TrailSize  int  `json:"trailSize"` // percent
+	Spacing    int  `json:"spacing"`   // pixels between particles
+	ClickSize  int  `json:"clickSize"`
+	Follow     bool `json:"follow"` // word or picture that floats beside the pointer
 	Sleep      bool `json:"sleep"`
 	SleepSize  int  `json:"sleepSize"`
 	SleepAfter int  `json:"sleepAfter"` // seconds
+
+	Sound  bool `json:"sound"`
+	Volume int  `json:"volume"` // percent
 }
 
-// Same values as the original GoofyEffects script.
 func defaultConfig() Config {
-	return Config{Enabled: true, PauseFullscreen: true,
-		Trail: true, Star: true, Banana: true, Duck: true, Poof: true, OnlyArrow: true, TrailSize: 100, Spacing: 14,
-		Left: true, Right: true, Middle: true, ClickSize: 100,
-		Sleep: true, SleepSize: 100, SleepAfter: 4}
+	return Config{Enabled: true, PauseFullscreen: true, Effects: builtinID,
+		Trail: true, OnlyArrow: true, TrailSize: 100, Spacing: 14, ClickSize: 100,
+		Follow: true, Sleep: true, SleepSize: 100, SleepAfter: 4, Sound: true, Volume: 60}
 }
 
 func clamp(v, lo, hi int) int { return min(max(v, lo), hi) }
@@ -46,6 +42,10 @@ func (c *Config) normalize() {
 	c.SleepSize = clamp(c.SleepSize, 50, 200)
 	c.Spacing = clamp(c.Spacing, 6, 60)
 	c.SleepAfter = clamp(c.SleepAfter, 2, 120)
+	c.Volume = clamp(c.Volume, 0, 100)
+	if c.Effects == "" {
+		c.Effects = builtinID
+	}
 }
 
 // loadConfig never fails: a damaged file is set aside and defaults are used.
@@ -76,8 +76,8 @@ func writeFileAtomic(path string, b []byte) error {
 	return os.Rename(tmp, path)
 }
 
-func saveConfig(path string, c Config) error {
-	b, err := json.MarshalIndent(c, "", "  ")
+func writeJSON(path string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
