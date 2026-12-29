@@ -206,10 +206,10 @@ $("restore").onclick=e=>busy(e.currentTarget,send("restore",{},"رجعت مؤش�
 $("quit").onclick=()=>queue(async()=>{await api("quit",{});bye("انغلق البرنامج. تكدر تغلق هاي الشاشة.")});
 function refresh(){if(!gone&&!drag&&!converting)queue(async()=>show(await api("state")))}
 refresh();addEventListener("focus",refresh);
-function bye(m){gone=true;document.title="مغلق";document.body.textContent=m;window.close()}
+function bye(m){if(gone)return;gone=true;document.title="مغلق - Autohot.x";document.body.textContent=m;window.close()}
 // An open line to the program: a newer settings window closes this one.
 async function live(){let miss=0;while(!gone){try{const r=await fetch("/api/live",{headers:{"X-Token":token}});if(r.status===403)return bye("هاي الشاشة قديمة. افتح الإعدادات من الأيقونة يم الساعة.");miss=0;
- const d=r.body.pipeThrough(new TextDecoderStream).getReader();for(let b="";;){const x=await d.read();if(x.done)break;b+=x.value;let i;while((i=b.indexOf("\n"))>=0){const m=b.slice(0,i);b=b.slice(i+1);if(m==="close")return bye("الإعدادات انفتحت بنافذة ثانية.");if(m==="state")refresh()}}}catch{if(++miss>2)return gone||bye("انغلق البرنامج. تكدر تغلق هاي الشاشة.")}
+ const d=r.body.pipeThrough(new TextDecoderStream).getReader();for(let b="";;){const x=await d.read();if(x.done)break;b+=x.value;let i;while((i=b.indexOf("\n"))>=0){const m=b.slice(0,i);b=b.slice(i+1);if(m==="close")return bye("الإعدادات انفتحت بنافذة ثانية.");if(m==="quit")return bye("انغلق البرنامج. تكدر تغلق هاي الشاشة.");if(m==="state")refresh()}}}catch{if(++miss>2)return gone||bye("انغلق البرنامج. تكدر تغلق هاي الشاشة.")}
  await new Promise(r=>setTimeout(r,700))}}
 live();
 $("hotkey").onkeydown=e=>{if(e.key==="Tab")return;e.preventDefault();if(e.repeat)return;if(e.code==="Backspace"||e.code==="Delete")return send("hotkey",{combo:""},"انمسح الاختصار");

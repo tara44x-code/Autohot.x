@@ -578,6 +578,25 @@ func TestExeName(t *testing.T) {
 	}
 }
 
+func TestPagesQuit(t *testing.T) {
+	var p pages
+	p.quit() // nothing open: harmless
+	old := p.join()
+	cur := p.join()
+	if <-old != "close" || !p.open() {
+		t.Fatal("a newer page must close the older one")
+	}
+	p.leave(old)
+	if !p.open() {
+		t.Fatal("the old page leaving must not hide the new one")
+	}
+	p.quit()
+	p.quit()
+	if <-cur != "quit" || p.open() || len(cur) != 0 {
+		t.Fatal("quit")
+	}
+}
+
 func TestDaily(t *testing.T) {
 	f := &fake{}
 	a := newApp(f, t.TempDir())

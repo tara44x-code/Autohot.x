@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const version = "1.6"
+const version = "1.7"
 
 //go:embed ui.html
 var uiHTML []byte

@@ -458,6 +458,10 @@ func (w *win) openUI() {
 		if r <= 32 {
 			pShellExecute.Call(0, uintptr(unsafe.Pointer(u16("open"))), uintptr(unsafe.Pointer(u16(u))), 0, 0, 1)
 		}
+		for i := 0; i < 5; i++ { // sweep up any window the new one replaced
+			time.Sleep(2 * time.Second)
+			closeSettings(deadTitle)
+		}
 	}()
 }
 
@@ -484,6 +488,30 @@ func focusSettings() bool {
 		return true
 	}
 	return false
+}
+
+// deadTitle is what a page calls itself once it is of no more use; browsers
+// often refuse to let a page close its own window.
+const deadTitle = "مغلق - Autohot.x"
+
+// closeSettings shuts the settings window even when it is minimised. Only an
+// exact title counts: an ordinary browser window, which may hold other tabs,
+// always has the browser's name after the page title.
+func closeSettings(titles ...string) {
+	cls := u16("Chrome_WidgetWin_1")
+	var found []uintptr
+	var h uintptr
+	for i := 0; i < 1000; i++ {
+		if h, _, _ = pFindWindowEx.Call(0, h, uintptr(unsafe.Pointer(cls)), 0); h == 0 {
+			break
+		}
+		if v, _, _ := pIsWindowVisible.Call(h); v != 0 && slices.Contains(titles, windowTitle(h)) {
+			found = append(found, h)
+		}
+	}
+	for _, h := range found {
+		pPostMessage.Call(h, wmClose, 0, 0)
+	}
 }
 
 func exeOf(h uintptr) string {
@@ -852,6 +880,8 @@ func (w *win) wndProc(h, m, wp, lp uintptr) uintptr {
 		}
 	case wmDestroy:
 		pShellNotifyIcon.Call(2, uintptr(unsafe.Pointer(&w.tray)))
+		closeSettings("Autohot.x", deadTitle)
+		w.app.pages.quit()
 		pPostQuitMessage.Call(0)
 		return 0
 	default:
@@ -936,6 +966,7 @@ func (w *win) run(startup bool) error {
 	for {
 		r, _, _ := pGetMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
 		if int32(r) <= 0 {
+			time.Sleep(400 * time.Millisecond) // let the page hear the goodbye
 			return nil
 		}
 		pTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))

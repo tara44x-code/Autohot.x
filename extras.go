@@ -80,10 +80,25 @@ func (p *pages) join() chan string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.cur != nil {
-		p.cur <- "close" // the buffer always has room: "close" is sent once
+		p.end("close") // the buffer always has room: "close" is sent once
 	}
 	p.cur = make(chan string, 8)
 	return p.cur
+}
+
+// end sends a last message and forgets the page; p.mu must be held.
+func (p *pages) end(msg string) {
+	p.cur <- msg
+	p.cur = nil
+}
+
+// quit tells the open page that the program is closing for good.
+func (p *pages) quit() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.cur != nil {
+		p.end("quit")
+	}
 }
 func (p *pages) leave(c chan string) {
 	p.mu.Lock()
@@ -115,7 +130,7 @@ func (p *pages) serve(w http.ResponseWriter, r *http.Request) {
 	defer beat.Stop()
 	msg := "hello"
 	for {
-		if _, err := io.WriteString(w, msg+"\n"); err != nil || rc.Flush() != nil || msg == "close" {
+		if _, err := io.WriteString(w, msg+"\n"); err != nil || rc.Flush() != nil || msg == "close" || msg == "quit" {
 			return
 		}
 		select {

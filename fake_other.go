@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 )
 
 // Stand-in for Windows, used only to test the settings page.
@@ -16,6 +17,7 @@ type fake struct {
 	cfg       Config
 	px, told  int
 	hot       string
+	bye       func()
 	fx        *FX
 }
 
@@ -39,10 +41,12 @@ func (f *fake) Apps() []AppInfo {
 	return []AppInfo{{"photoshop.exe", "Adobe Photoshop"}, {"game.exe", "My <b>Game</b>"}}
 }
 func (f *fake) Notify(t, text string) { f.told++ }
-func (f *fake) Quit()                 { os.Exit(0) }
+func (f *fake) Quit()                 { f.bye(); time.Sleep(300 * time.Millisecond); os.Exit(0) }
 
 func main() {
-	a := newApp(&fake{}, os.Args[1])
+	f := &fake{}
+	a := newApp(f, os.Args[1])
+	f.bye = a.pages.quit
 	if err := a.listen("127.0.0.1:0"); err != nil {
 		panic(err)
 	}
