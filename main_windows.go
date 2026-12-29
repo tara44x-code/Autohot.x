@@ -1,0 +1,743 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"time"
+	"unsafe"
+)
+
+var (
+	user32   = syscall.NewLazyDLL("user32.dll")
+	gdi32    = syscall.NewLazyDLL("gdi32.dll")
+	shell32  = syscall.NewLazyDLL("shell32.dll")
+	kernel32 = syscall.NewLazyDLL("kernel32.dll")
+	advapi32 = syscall.NewLazyDLL("advapi32.dll")
+
+	pRegisterClassEx       = user32.NewProc("RegisterClassExW")
+	pCreateWindowEx        = user32.NewProc("CreateWindowExW")
+	pDefWindowProc         = user32.NewProc("DefWindowProcW")
+	pDestroyWindow         = user32.NewProc("DestroyWindow")
+	pGetMessage            = user32.NewProc("GetMessageW")
+	pTranslateMessage      = user32.NewProc("TranslateMessage")
+	pDispatchMessage       = user32.NewProc("DispatchMessageW")
+	pPostQuitMessage       = user32.NewProc("PostQuitMessage")
+	pPostMessage           = user32.NewProc("PostMessageW")
+	pFindWindow            = user32.NewProc("FindWindowW")
+	pFindWindowEx          = user32.NewProc("FindWindowExW")
+	pGetWindowText         = user32.NewProc("GetWindowTextW")
+	pGetClassName          = user32.NewProc("GetClassNameW")
+	pSetTimer              = user32.NewProc("SetTimer")
+	pKillTimer             = user32.NewProc("KillTimer")
+	pGetCursorPos          = user32.NewProc("GetCursorPos")
+	pGetCursorInfo         = user32.NewProc("GetCursorInfo")
+	pLoadCursor            = user32.NewProc("LoadCursorW")
+	pLoadIcon              = user32.NewProc("LoadIconW")
+	pLoadImage             = user32.NewProc("LoadImageW")
+	pGetSystemMetrics      = user32.NewProc("GetSystemMetrics")
+	pSetWindowPos          = user32.NewProc("SetWindowPos")
+	pShowWindow            = user32.NewProc("ShowWindow")
+	pUpdateLayeredWindow   = user32.NewProc("UpdateLayeredWindow")
+	pMonitorFromPoint      = user32.NewProc("MonitorFromPoint")
+	pMonitorFromWindow     = user32.NewProc("MonitorFromWindow")
+	pGetMonitorInfo        = user32.NewProc("GetMonitorInfoW")
+	pGetForegroundWindow   = user32.NewProc("GetForegroundWindow")
+	pSetForegroundWindow   = user32.NewProc("SetForegroundWindow")
+	pGetWindowRect         = user32.NewProc("GetWindowRect")
+	pGetWindowLongPtr      = user32.NewProc("GetWindowLongPtrW")
+	pRegisterRawInput      = user32.NewProc("RegisterRawInputDevices")
+	pGetRawInputData       = user32.NewProc("GetRawInputData")
+	pRegisterWindowMessage = user32.NewProc("RegisterWindowMessageW")
+	pCreatePopupMenu       = user32.NewProc("CreatePopupMenu")
+	pAppendMenu            = user32.NewProc("AppendMenuW")
+	pTrackPopupMenu        = user32.NewProc("TrackPopupMenu")
+	pDestroyMenu           = user32.NewProc("DestroyMenu")
+	pSystemParametersInfo  = user32.NewProc("SystemParametersInfoW")
+	pSetProcessDpiCtx      = user32.NewProc("SetProcessDpiAwarenessContext")
+	pMessageBox            = user32.NewProc("MessageBoxW")
+
+	pCreateCompatibleDC = gdi32.NewProc("CreateCompatibleDC")
+	pCreateDIBSection   = gdi32.NewProc("CreateDIBSection")
+	pSelectObject       = gdi32.NewProc("SelectObject")
+	pDeleteObject       = gdi32.NewProc("DeleteObject")
+
+	pShellNotifyIcon  = shell32.NewProc("Shell_NotifyIconW")
+	pShellExecute     = shell32.NewProc("ShellExecuteW")
+	pSHQueryUserState = shell32.NewProc("SHQueryUserNotificationState")
+
+	pGetModuleHandle = kernel32.NewProc("GetModuleHandleW")
+	pCreateMutex     = kernel32.NewProc("CreateMutexW")
+
+	pRegGetValue       = advapi32.NewProc("RegGetValueW")
+	pRegSetKeyValue    = advapi32.NewProc("RegSetKeyValueW")
+	pRegDeleteKeyValue = advapi32.NewProc("RegDeleteKeyValueW")
+)
+
+type point struct{ X, Y int32 }
+type size struct{ W, H int32 }
+type rect struct{ L, T, R, B int32 }
+type wndClassEx struct {
+	Size, Style         uint32
+	WndProc             uintptr
+	ClsExtra, WndExtra  int32
+	Instance, Icon      uintptr
+	Cursor, Background  uintptr
+	MenuName, ClassName *uint16
+	IconSm              uintptr
+}
+type msgT struct {
+	Hwnd    uintptr
+	Message uint32
+	WParam  uintptr
+	LParam  uintptr
+	Time    uint32
+	Pt      point
+	Private uint32
+}
+type rawInputDevice struct {
+	Page, Usage uint16
+	Flags       uint32
+	Hwnd        uintptr
+}
+type rawMouse struct { // RAWINPUTHEADER followed by RAWMOUSE
+	Type, Size     uint32
+	Device, WParam uintptr
+	Flags, _       uint16
+	Buttons, Data  uint16
+	Raw            uint32
+	LastX, LastY   int32
+	Extra          uint32
+}
+type cursorInfo struct {
+	Size, Flags uint32
+	Cursor      uintptr
+	Pt          point
+}
+type monitorInfo struct {
+	Size          uint32
+	Monitor, Work rect
+	Flags         uint32
+}
+type bitmapInfoHeader struct {
+	Size               uint32
+	W, H               int32
+	Planes, BitCount   uint16
+	Compression, Image uint32
+	XPels, YPels       int32
+	ClrUsed, ClrImp    uint32
+}
+type notifyIconData struct {
+	Size             uint32
+	Hwnd             uintptr
+	ID, Flags        uint32
+	CallbackMessage  uint32
+	Icon             uintptr
+	Tip              [128]uint16
+	State, StateMask uint32
+	Info             [256]uint16
+	Version          uint32
+	InfoTitle        [64]uint16
+	InfoFlags        uint32
+	GUID             [16]byte
+	BalloonIcon      uintptr
+}
+
+// Compile-time proof that these match the 64-bit Windows SDK layouts.
+var (
+	_ [80]byte  = [unsafe.Sizeof(wndClassEx{})]byte{}
+	_ [48]byte  = [unsafe.Sizeof(msgT{})]byte{}
+	_ [16]byte  = [unsafe.Sizeof(rawInputDevice{})]byte{}
+	_ [48]byte  = [unsafe.Sizeof(rawMouse{})]byte{}
+	_ [28]byte  = [unsafe.Offsetof(rawMouse{}.Buttons)]byte{}
+	_ [24]byte  = [unsafe.Sizeof(cursorInfo{})]byte{}
+	_ [40]byte  = [unsafe.Sizeof(monitorInfo{})]byte{}
+	_ [40]byte  = [unsafe.Sizeof(bitmapInfoHeader{})]byte{}
+	_ [976]byte = [unsafe.Sizeof(notifyIconData{})]byte{}
+)
+
+const (
+	wmDestroy       = 0x0002
+	wmClose         = 0x0010
+	wmEndSession    = 0x0016
+	wmDisplayChange = 0x007E
+	wmInput         = 0x00FF
+	wmTimer         = 0x0113
+	wmLButtonUp     = 0x0202
+	wmRButtonUp     = 0x0205
+	wmTray          = 0x8001 // WM_APP+1
+	wmConfig        = 0x8002
+	wmOpen          = 0x8003
+
+	timerTick = 1
+	timerTray = 2
+
+	menuOpen   = 1
+	menuToggle = 2
+	menuQuit   = 3
+
+	className = "AutohotXHidden"
+)
+
+func u16(s string) *uint16 {
+	p, err := syscall.UTF16PtrFromString(s)
+	if err != nil { // only a NUL byte can cause this
+		p, _ = syscall.UTF16PtrFromString("")
+	}
+	return p
+}
+
+// ---------- Registry (current user only) ----------
+
+type hkcu struct{}
+
+func (hkcu) Get(key, name string) (regVal, bool) {
+	const rtAny, noExpand = 0xFFFF, 0x10000000
+	var typ, n uint32
+	k, v := u16(key), u16(name)
+	r, _, _ := pRegGetValue.Call(uintptr(syscall.HKEY_CURRENT_USER), uintptr(unsafe.Pointer(k)), uintptr(unsafe.Pointer(v)), rtAny|noExpand, uintptr(unsafe.Pointer(&typ)), 0, uintptr(unsafe.Pointer(&n)))
+	if r != 0 {
+		return regVal{}, false
+	}
+	buf := make([]uint16, n/2+2)
+	n = uint32(len(buf) * 2)
+	r, _, _ = pRegGetValue.Call(uintptr(syscall.HKEY_CURRENT_USER), uintptr(unsafe.Pointer(k)), uintptr(unsafe.Pointer(v)), rtAny|noExpand, uintptr(unsafe.Pointer(&typ)), uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n)))
+	if r != 0 {
+		return regVal{}, false
+	}
+	if typ == regDword {
+		return regVal{Type: typ, Num: uint32(buf[0]) | uint32(buf[1])<<16}, true
+	}
+	return regVal{Type: typ, Str: syscall.UTF16ToString(buf)}, true
+}
+
+func (hkcu) Set(key, name string, v regVal) error {
+	var r uintptr
+	if v.Type == regDword {
+		r, _, _ = pRegSetKeyValue.Call(uintptr(syscall.HKEY_CURRENT_USER), uintptr(unsafe.Pointer(u16(key))), uintptr(unsafe.Pointer(u16(name))), regDword, uintptr(unsafe.Pointer(&v.Num)), 4)
+	} else {
+		s, err := syscall.UTF16FromString(v.Str)
+		if err != nil {
+			return err
+		}
+		r, _, _ = pRegSetKeyValue.Call(uintptr(syscall.HKEY_CURRENT_USER), uintptr(unsafe.Pointer(u16(key))), uintptr(unsafe.Pointer(u16(name))), uintptr(v.Type), uintptr(unsafe.Pointer(&s[0])), uintptr(len(s)*2))
+	}
+	if r != 0 {
+		return syscall.Errno(r)
+	}
+	return nil
+}
+
+func (hkcu) Delete(key, name string) error {
+	r, _, _ := pRegDeleteKeyValue.Call(uintptr(syscall.HKEY_CURRENT_USER), uintptr(unsafe.Pointer(u16(key))), uintptr(unsafe.Pointer(u16(name))))
+	if r != 0 && syscall.Errno(r) != syscall.ERROR_FILE_NOT_FOUND {
+		return syscall.Errno(r)
+	}
+	return nil
+}
+
+func reloadCursors() error {
+	const spiSetCursors = 0x57
+	if r, _, err := pSystemParametersInfo.Call(spiSetCursors, 0, 0, 0); r == 0 {
+		return err
+	}
+	return nil
+}
+
+// ---------- App ----------
+
+type win struct {
+	app     *app
+	dir     string
+	cursors *cursorPack
+	hwnd    atomic.Uintptr
+	pending atomic.Pointer[Config]
+	engine  *Engine
+	inst    uintptr
+	overlay uintptr
+	dc, bmp uintptr
+	bits    unsafe.Pointer
+	bw, bh  int
+	shown   bool
+	timer   int
+	start   time.Time
+	tray    notifyIconData
+	trayOK  bool
+	tbMsg   uint32
+	busyIDs map[uintptr]bool
+	fsAt    int64
+	fsOn    bool
+	topAt   int64
+}
+
+const (
+	runKey      = `Software\Microsoft\Windows\CurrentVersion\Run`
+	approvedKey = `Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`
+	runName     = "Autohot.x"
+)
+
+func (w *win) installedExe() string { return filepath.Join(w.dir, "Autohot.x.exe") }
+func (w *win) runCommand() string   { return `"` + w.installedExe() + `" --startup` }
+
+func (w *win) Autostart() bool {
+	v, ok := hkcu{}.Get(runKey, runName)
+	if !ok || !strings.EqualFold(v.Str, w.runCommand()) {
+		return false
+	}
+	// Task Manager records a user's "Disabled" here; odd first byte = off.
+	if a, ok := (hkcu{}).Get(approvedKey, runName); ok && a.Str != "" && []rune(a.Str)[0]&1 == 1 {
+		return false
+	}
+	return true
+}
+
+// installSelf keeps a copy at a fixed place, so autostart still works after
+// the downloaded file is moved or deleted.
+func (w *win) installSelf() error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if strings.EqualFold(self, w.installedExe()) {
+		return nil
+	}
+	b, err := os.ReadFile(self)
+	if err != nil {
+		return err
+	}
+	if old, err := os.ReadFile(w.installedExe()); err == nil && string(old) == string(b) {
+		return nil
+	}
+	return writeFileAtomic(w.installedExe(), b)
+}
+
+func (w *win) SetAutostart(on bool) error {
+	r := hkcu{}
+	if !on {
+		return r.Delete(runKey, runName)
+	}
+	if err := w.installSelf(); err != nil {
+		return errors.New("ما كدرت أنسخ البرنامج: " + err.Error())
+	}
+	if err := r.Delete(approvedKey, runName); err != nil {
+		return err
+	}
+	return r.Set(runKey, runName, regVal{Type: regSZ, Str: w.runCommand()})
+}
+
+func (w *win) CursorsActive() bool { return w.cursors.Active() }
+func (w *win) SetCursors(on bool) error {
+	defer func() { pPostMessage.Call(w.hwnd.Load(), wmConfig, 0, 0) }()
+	if on {
+		return w.cursors.Apply()
+	}
+	return w.cursors.Restore()
+}
+
+func (w *win) OldScriptRunning() bool {
+	cls := u16("AutoHotkey")
+	var h uintptr
+	for i := 0; i < 200; i++ {
+		h, _, _ = pFindWindowEx.Call(0, h, uintptr(unsafe.Pointer(cls)), 0)
+		if h == 0 {
+			return false
+		}
+		var b [512]uint16
+		pGetWindowText.Call(h, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)))
+		if strings.Contains(strings.ToLower(syscall.UTF16ToString(b[:])), "goofyeffects") {
+			return true
+		}
+	}
+	return false
+}
+
+// Both run on other goroutines, so they only post to the window's own thread.
+func (w *win) ConfigChanged(c Config) {
+	w.pending.Store(&c)
+	pPostMessage.Call(w.hwnd.Load(), wmConfig, 0, 0)
+}
+func (w *win) Quit() { pPostMessage.Call(w.hwnd.Load(), wmClose, 0, 0) }
+
+func (w *win) openUI() {
+	u := w.app.url()
+	go func() {
+		// Edge ships with Windows and can show the page as a plain window.
+		r, _, _ := pShellExecute.Call(0, uintptr(unsafe.Pointer(u16("open"))), uintptr(unsafe.Pointer(u16("msedge.exe"))), uintptr(unsafe.Pointer(u16("--app="+u+" --window-size=980,860"))), 0, 1)
+		if r <= 32 {
+			pShellExecute.Call(0, uintptr(unsafe.Pointer(u16("open"))), uintptr(unsafe.Pointer(u16(u))), 0, 0, 1)
+		}
+	}()
+}
+
+func (w *win) now() int64 { return time.Since(w.start).Milliseconds() }
+
+func toRect(r rect) Rect { return Rect{int(r.L), int(r.T), int(r.R), int(r.B)} }
+
+func monitorRect(h uintptr) rect {
+	mi := monitorInfo{Size: 40}
+	pGetMonitorInfo.Call(h, uintptr(unsafe.Pointer(&mi)))
+	return mi.Monitor
+}
+
+func fullscreen() bool {
+	var st uint32
+	if r, _, _ := pSHQueryUserState.Call(uintptr(unsafe.Pointer(&st))); r == 0 && st == 3 { // exclusive Direct3D game
+		return true
+	}
+	h, _, _ := pGetForegroundWindow.Call()
+	if h == 0 {
+		return false
+	}
+	var cls [64]uint16
+	pGetClassName.Call(h, uintptr(unsafe.Pointer(&cls[0])), uintptr(len(cls)))
+	switch syscall.UTF16ToString(cls[:]) {
+	case "Progman", "WorkerW", "Shell_TrayWnd", "XamlExplorerHostIslandWindow", "Windows.UI.Core.CoreWindow", className:
+		return false
+	}
+	style, _, _ := pGetWindowLongPtr.Call(h, ^uintptr(15)) // GWL_STYLE = -16
+	if style&0x00C00000 == 0x00C00000 {                    // has a title bar: only maximised
+		return false
+	}
+	var wr rect
+	if r, _, _ := pGetWindowRect.Call(h, uintptr(unsafe.Pointer(&wr))); r == 0 {
+		return false
+	}
+	m, _, _ := pMonitorFromWindow.Call(h, 2)
+	mr := monitorRect(m)
+	return mr.R > mr.L && wr.L <= mr.L && wr.T <= mr.T && wr.R >= mr.R && wr.B >= mr.B
+}
+
+func (w *win) input() (Input, bool) {
+	var p point
+	if r, _, _ := pGetCursorPos.Call(uintptr(unsafe.Pointer(&p))); r == 0 { // locked screen or UAC prompt
+		return Input{}, false
+	}
+	now := w.now()
+	if now-w.fsAt >= 500 || w.fsAt == 0 {
+		w.fsAt = now
+		w.fsOn = w.engine.cfg.PauseFullscreen && fullscreen()
+	}
+	ci := cursorInfo{Size: 24}
+	pGetCursorInfo.Call(uintptr(unsafe.Pointer(&ci)))
+	m, _, _ := pMonitorFromPoint.Call(uintptr(uint32(p.X))|uintptr(uint32(p.Y))<<32, 2)
+	return Input{Now: now, X: int(p.X), Y: int(p.Y), Arrow: ci.Flags&1 != 0 && !w.busyIDs[ci.Cursor],
+		Hidden: w.fsOn || !w.engine.cfg.Enabled, Screen: toRect(monitorRect(m))}, true
+}
+
+func (w *win) tick() {
+	in, ok := w.input()
+	if !ok {
+		w.hide()
+		w.setTimer(500)
+		return
+	}
+	w.engine.Tick(in)
+	w.paint(in.Now)
+	n := w.engine.NextTick(in.Now)
+	if !w.engine.cfg.Enabled {
+		n = 0
+	}
+	w.setTimer(n)
+}
+
+func (w *win) setTimer(ms int) {
+	if ms == w.timer {
+		return
+	}
+	w.timer = ms
+	if ms == 0 {
+		pKillTimer.Call(w.hwnd.Load(), timerTick)
+	} else {
+		pSetTimer.Call(w.hwnd.Load(), timerTick, uintptr(ms), 0)
+	}
+}
+
+func (w *win) hide() {
+	if w.shown {
+		pShowWindow.Call(w.overlay, 0)
+		w.shown = false
+	}
+}
+
+func (w *win) ensureBitmap(bw, bh int) bool {
+	if w.bmp != 0 && bw <= w.bw && bh <= w.bh {
+		return true
+	}
+	bw, bh = (max(bw, w.bw)+127)&^127, (max(bh, w.bh)+127)&^127
+	bi := bitmapInfoHeader{Size: 40, W: int32(bw), H: -int32(bh), Planes: 1, BitCount: 32}
+	var bits unsafe.Pointer
+	b, _, _ := pCreateDIBSection.Call(w.dc, uintptr(unsafe.Pointer(&bi)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	if b == 0 || bits == nil {
+		return false
+	}
+	pSelectObject.Call(w.dc, b)
+	if w.bmp != 0 {
+		pDeleteObject.Call(w.bmp)
+	}
+	w.bmp, w.bits, w.bw, w.bh = b, bits, bw, bh
+	return true
+}
+
+func (w *win) paint(now int64) {
+	b := w.engine.Bounds(now)
+	if b.Empty() || !w.ensureBitmap(b.W(), b.H()) {
+		w.hide()
+		return
+	}
+	stride := w.bw * 4
+	w.engine.Render(now, unsafe.Slice((*byte)(w.bits), stride*w.bh), stride, b)
+	pos, sz, src := point{int32(b.X0), int32(b.Y0)}, size{int32(b.W()), int32(b.H())}, point{}
+	blendFn := uint32(255<<16 | 1<<24)
+	pUpdateLayeredWindow.Call(w.overlay, 0, uintptr(unsafe.Pointer(&pos)), uintptr(unsafe.Pointer(&sz)), w.dc, uintptr(unsafe.Pointer(&src)), 0, uintptr(unsafe.Pointer(&blendFn)), 2)
+	if !w.shown || now-w.topAt > 1000 {
+		w.topAt = now
+		const noSize, noMove, noActivate, showWindow = 1, 2, 0x10, 0x40
+		pSetWindowPos.Call(w.overlay, ^uintptr(0), 0, 0, 0, 0, noSize|noMove|noActivate|showWindow)
+		w.shown = true
+	}
+}
+
+func (w *win) rawInput(lp uintptr) {
+	var ri rawMouse
+	n := uint32(unsafe.Sizeof(ri))
+	r, _, _ := pGetRawInputData.Call(lp, 0x10000003, uintptr(unsafe.Pointer(&ri)), uintptr(unsafe.Pointer(&n)), 24)
+	// While hidden (a fullscreen game) the 500 ms timer decides when to come back.
+	if int32(r) <= 0 || ri.Type != 0 || !w.engine.cfg.Enabled || w.engine.hidden {
+		return
+	}
+	left, right := "left", "right"
+	if s, _, _ := pGetSystemMetrics.Call(23); s != 0 { // left-handed mouse setting
+		left, right = right, left
+	}
+	btn := ""
+	switch {
+	case ri.Buttons&0x01 != 0:
+		btn = left
+	case ri.Buttons&0x04 != 0:
+		btn = right
+	case ri.Buttons&0x10 != 0:
+		btn = "middle"
+	}
+	if btn != "" {
+		w.fsAt = 0 // look again now: a game may have just opened or closed
+		if in, ok := w.input(); ok {
+			w.engine.Tick(in)
+			w.engine.Click(btn, in.X, in.Y, in.Now)
+			w.paint(in.Now)
+		}
+	}
+	if btn != "" || w.timer == 0 || w.timer > 15 {
+		w.setTimer(15)
+	}
+}
+
+func (w *win) addTray() {
+	const add, setTip = 0, 7 // NIF_MESSAGE|NIF_ICON|NIF_TIP
+	w.tray.Flags = setTip
+	r, _, _ := pShellNotifyIcon.Call(add, uintptr(unsafe.Pointer(&w.tray)))
+	w.trayOK = r != 0
+	if !w.trayOK { // the taskbar may not be ready yet right after sign-in
+		pSetTimer.Call(w.hwnd.Load(), timerTray, 3000, 0)
+	}
+}
+
+func (w *win) menu() {
+	h := w.hwnd.Load()
+	m, _, _ := pCreatePopupMenu.Call()
+	toggle := "إيقاف المؤثرات"
+	if !w.engine.cfg.Enabled {
+		toggle = "تشغيل المؤثرات"
+	}
+	pAppendMenu.Call(m, 0, menuOpen, uintptr(unsafe.Pointer(u16("الإعدادات"))))
+	pAppendMenu.Call(m, 0, menuToggle, uintptr(unsafe.Pointer(u16(toggle))))
+	pAppendMenu.Call(m, 0x800, 0, 0)
+	pAppendMenu.Call(m, 0, menuQuit, uintptr(unsafe.Pointer(u16("خروج"))))
+	var p point
+	pGetCursorPos.Call(uintptr(unsafe.Pointer(&p)))
+	pSetForegroundWindow.Call(h)
+	id, _, _ := pTrackPopupMenu.Call(m, 0x0100|0x0002, uintptr(p.X), uintptr(p.Y), 0, h, 0) // RETURNCMD|RIGHTBUTTON
+	pPostMessage.Call(h, 0, 0, 0)
+	pDestroyMenu.Call(m)
+	switch id {
+	case menuOpen:
+		w.openUI()
+	case menuToggle:
+		if err := w.app.update(func(c *Config) { c.Enabled = !c.Enabled }); err != nil {
+			alert(err.Error())
+		}
+	case menuQuit:
+		pDestroyWindow.Call(h)
+	}
+}
+
+func alert(s string) {
+	pMessageBox.Call(0, uintptr(unsafe.Pointer(u16(s))), uintptr(unsafe.Pointer(u16("Autohot.x"))), 0x40|0x100000)
+}
+
+func (w *win) wndProc(h, m, wp, lp uintptr) uintptr {
+	if h != w.hwnd.Load() || w.engine == nil {
+		r, _, _ := pDefWindowProc.Call(h, m, wp, lp)
+		return r
+	}
+	switch m {
+	case wmTimer:
+		if wp == timerTray {
+			pKillTimer.Call(h, timerTray)
+			w.addTray()
+		} else {
+			w.tick()
+		}
+		return 0
+	case wmInput:
+		w.rawInput(lp) // then DefWindowProc, which frees the input data
+	case wmConfig:
+		w.loadPointers()
+		if c := w.pending.Swap(nil); c != nil {
+			if err := w.engine.setConfig(*c); err != nil {
+				alert(err.Error())
+			}
+			w.fsAt = 0
+			w.setTimer(15)
+		}
+		return 0
+	case wmOpen:
+		w.openUI()
+		return 0
+	case wmTray:
+		switch lp & 0xFFFF {
+		case wmLButtonUp:
+			w.openUI()
+		case wmRButtonUp:
+			w.menu()
+		}
+		return 0
+	case wmDisplayChange:
+		w.hide()
+	case wmClose:
+		pDestroyWindow.Call(h)
+		return 0
+	case wmEndSession:
+		if wp != 0 {
+			pShellNotifyIcon.Call(2, uintptr(unsafe.Pointer(&w.tray)))
+		}
+	case wmDestroy:
+		pShellNotifyIcon.Call(2, uintptr(unsafe.Pointer(&w.tray)))
+		pPostQuitMessage.Call(0)
+		return 0
+	default:
+		if uint32(m) == w.tbMsg && w.tbMsg != 0 { // Explorer restarted
+			w.addTray()
+			return 0
+		}
+	}
+	r, _, _ := pDefWindowProc.Call(h, m, wp, lp)
+	return r
+}
+
+func (w *win) loadPointers() {
+	// Every system pointer except the arrow; app-made pointers still count as normal.
+	w.busyIDs = map[uintptr]bool{}
+	for _, id := range []uintptr{32513, 32514, 32515, 32516, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32650, 32651, 32671, 32672} {
+		if c, _, _ := pLoadCursor.Call(0, id); c != 0 {
+			w.busyIDs[c] = true
+		}
+	}
+}
+
+func (w *win) run(startup bool) error {
+	w.inst, _, _ = pGetModuleHandle.Call(0)
+	name := u16(className)
+	wc := wndClassEx{Size: 80, WndProc: syscall.NewCallback(w.wndProc), Instance: w.inst, ClassName: name}
+	if r, _, err := pRegisterClassEx.Call(uintptr(unsafe.Pointer(&wc))); r == 0 {
+		return err
+	}
+	// A hidden normal window (not message-only) so it hears TaskbarCreated.
+	h, _, err := pCreateWindowEx.Call(0x80, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(u16("Autohot.x"))), 0x80000000, 0, 0, 0, 0, 0, 0, w.inst, 0)
+	if h == 0 {
+		return err
+	}
+	// LAYERED | TRANSPARENT | NOACTIVATE | TOPMOST | TOOLWINDOW: clicks go straight through.
+	w.overlay, _, err = pCreateWindowEx.Call(0x80000|0x20|0x08000000|0x8|0x80, uintptr(unsafe.Pointer(name)), 0, 0x80000000, 0, 0, 0, 0, 0, 0, w.inst, 0)
+	if w.overlay == 0 {
+		return err
+	}
+	w.dc, _, _ = pCreateCompatibleDC.Call(0)
+
+	w.loadPointers()
+	msg, _, _ := pRegisterWindowMessage.Call(uintptr(unsafe.Pointer(u16("TaskbarCreated"))))
+	w.tbMsg = uint32(msg)
+
+	w.engine, err = newEngine(w.app.config())
+	if w.engine == nil {
+		return err
+	}
+	w.hwnd.Store(h)
+
+	const inputSink = 0x100
+	rid := rawInputDevice{1, 2, inputSink, h}
+	if r, _, err := pRegisterRawInput.Call(uintptr(unsafe.Pointer(&rid)), 1, 16); r == 0 {
+		return err
+	}
+
+	cx, _, _ := pGetSystemMetrics.Call(49)
+	icon, _, _ := pLoadImage.Call(w.inst, 1, 1, cx, cx, 0)
+	if icon == 0 {
+		icon, _, _ = pLoadIcon.Call(0, 32512)
+	}
+	w.tray = notifyIconData{Size: 976, Hwnd: h, ID: 1, CallbackMessage: wmTray, Icon: icon}
+	copy(w.tray.Tip[:], syscall.StringToUTF16("Autohot.x"))
+	w.addTray()
+
+	if err := w.app.listen("127.0.0.1:0"); err != nil {
+		return err
+	}
+	if !startup {
+		w.openUI()
+	}
+	w.setTimer(15)
+	var m msgT
+	for {
+		r, _, _ := pGetMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
+		if int32(r) <= 0 {
+			return nil
+		}
+		pTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
+		pDispatchMessage.Call(uintptr(unsafe.Pointer(&m)))
+	}
+}
+
+func main() {
+	runtime.LockOSThread()
+	startup := len(os.Args) > 1 && os.Args[1] == "--startup"
+	if pSetProcessDpiCtx.Find() == nil {
+		pSetProcessDpiCtx.Call(^uintptr(3)) // PER_MONITOR_AWARE_V2 = -4
+	}
+	_, _, err := pCreateMutex.Call(0, 0, uintptr(unsafe.Pointer(u16(`Local\AutohotX-single`))))
+	if err == syscall.ERROR_ALREADY_EXISTS {
+		if !startup {
+			if h, _, _ := pFindWindow.Call(uintptr(unsafe.Pointer(u16(className))), uintptr(unsafe.Pointer(u16("Autohot.x")))); h != 0 {
+				pPostMessage.Call(h, wmOpen, 0, 0)
+			}
+		}
+		return
+	}
+	base := os.Getenv("LOCALAPPDATA")
+	if base == "" {
+		alert("ما لكيت مجلد بيانات المستخدم LOCALAPPDATA")
+		return
+	}
+	w := &win{dir: filepath.Join(base, "Autohot.x"), start: time.Now()}
+	w.cursors = &cursorPack{reg: hkcu{}, dir: filepath.Join(w.dir, "cursors"), backup: filepath.Join(w.dir, "previous-cursors.json"), reload: reloadCursors}
+	w.app = newApp(w, filepath.Join(w.dir, "config.json"))
+	if w.Autostart() {
+		_ = w.installSelf() // a newer download refreshes the autostart copy
+	}
+	if err := w.run(startup); err != nil {
+		alert("ما كدر البرنامج يشتغل: " + err.Error())
+		os.Exit(1)
+	}
+}
