@@ -20,12 +20,12 @@ import (
 	"time"
 )
 
-const version = "1.3"
+const version = "1.4"
 
 //go:embed ui.html
 var uiHTML []byte
 
-//go:embed assets/icon.png assets/banner.gif assets/dev.jpg
+//go:embed assets/icon.png assets/banner.gif assets/dev.jpg assets/name.ttf
 var imgFS embed.FS
 
 // platform is everything the settings page can ask Windows to do.
@@ -206,7 +206,7 @@ func (a *app) handler() http.Handler {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Type", "text/html; charset=utf-8")
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 		h.Set("Cache-Control", "no-store")
 		_, _ = w.Write(uiHTML)
 	})

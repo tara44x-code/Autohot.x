@@ -16,10 +16,12 @@ h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);m
 .halo{z-index:0;isolation:isolate}.halo img{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;z-index:1;border:3px solid var(--bg)}
 @keyframes spin{to{--t:360deg}}
 .who small{display:block;color:var(--dim);font-size:15px}
-.who strong{position:relative;display:inline-block;font-size:30px;line-height:1.5;font-weight:700;background:linear-gradient(100deg,var(--blue),#fff 25%,var(--gold) 50%,var(--violet) 75%,var(--blue));background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shine 6s linear infinite}
-.who strong:after{content:"";position:absolute;inset:auto 0 2px;height:12px;border-radius:50%;background:linear-gradient(90deg,var(--blue),var(--violet),var(--gold));filter:blur(9px);opacity:.7;z-index:-1;animation:pulse 2.6s ease-in-out infinite alternate}
+@font-face{font-family:Neon;src:url(/img/name.ttf);font-display:block}
+.who strong{display:block;font:700 46px/1.35 Neon,"Segoe UI",sans-serif;padding:0 10px;white-space:nowrap;color:#fff;text-shadow:0 0 4px #fff,0 0 10px var(--blue),0 0 20px var(--blue),0 0 38px var(--blue2),0 0 60px var(--blue2);animation:neon 7s linear infinite}
+.who svg{display:block;width:100%;height:20px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;filter:drop-shadow(0 0 3px var(--violet)) drop-shadow(0 0 8px var(--violet)) drop-shadow(0 0 14px var(--violet2))}
+.who svg path:last-child{fill:#fff;stroke:none}
 .who{isolation:isolate}
-@keyframes shine{to{background-position:-300% 0}}@keyframes pulse{to{opacity:.25;transform:scaleX(.7)}}
+@keyframes neon{0%,38%,42%,100%{opacity:1;text-shadow:0 0 4px #fff,0 0 10px var(--blue),0 0 20px var(--blue),0 0 38px var(--blue2),0 0 60px var(--blue2)}39.5%,41%{opacity:.65}40.2%{opacity:.95}66%{text-shadow:0 0 4px #fff,0 0 10px var(--violet),0 0 20px var(--violet),0 0 38px var(--violet2),0 0 60px var(--violet2)}}
 .btn{all:unset;box-sizing:border-box;cursor:pointer;min-height:50px;padding:3px;background:linear-gradient(135deg,var(--a),var(--b) 45%,var(--a));clip-path:polygon(16px 0,calc(100% - 16px) 0,100% 50%,calc(100% - 16px) 100%,16px 100%,0 50%);display:inline-block}
 .btn span{display:flex;align-items:center;justify-content:center;min-height:44px;padding:0 28px;background:linear-gradient(#0b1020,#121b36);color:#fff;font-weight:600;clip-path:polygon(15px 0,calc(100% - 15px) 0,100% 50%,calc(100% - 15px) 100%,15px 100%,0 50%)}
 .btn:hover span,.btn[aria-pressed=true] span{background:var(--b)}
@@ -64,6 +66,7 @@ select{width:100%;min-height:40px;background:#16203c;color:var(--ink);border:1px
 .ico{all:unset;cursor:pointer;display:grid;place-items:center;height:40px;background:#16203c;border:1px solid #38497a;border-radius:4px}.ico[disabled]{opacity:.35;cursor:default}.ico svg{width:18px;height:18px;fill:var(--ink)}
 .mine{border-top:1px solid var(--line);padding-top:10px}.mine b{flex:1;font-weight:600}.mine b small{font-weight:400}
 #hotkey,#exe{min-height:40px;background:#16203c;color:var(--ink);border:1px solid #38497a;border-radius:4px;font:inherit;padding:0 10px;text-align:center;width:150px}#exe{flex:1;min-width:0;text-align:left}#hotkey:focus{outline:2px solid var(--a);outline-offset:2px;cursor:pointer}
+.plain bdi,#mine bdi{justify-self:start}
 .plain{list-style:none;margin:6px 0;padding:0}.plain li{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:8px;align-items:center;padding:4px 0;overflow-wrap:anywhere}
 #mine{list-style:none;margin:6px 0 0;padding:0}#mine li{display:grid;grid-template-columns:minmax(0,1fr) 44px 44px;gap:8px;align-items:center;padding:4px 0;overflow-wrap:anywhere}
 .warn{border:1px solid var(--gold2);background:#2a1f08;color:#ffe3a3;padding:12px 16px;margin:0 0 16px}
@@ -77,7 +80,7 @@ footer p{margin:0;margin-inline-end:auto;color:var(--dim);font-size:14px}
 </style></head><body>
 <h1>Autohot.x</h1><img id="banner" src="/img/banner.gif" alt="Autohot.x">
 <header class="dev"><div class="halo"><img src="/img/dev.jpg" alt="صورة المطور"></div>
-<div class="who"><small>المطور</small><strong>مهند سات لنك</strong></div>
+<div class="who"><small>المطور</small><strong>مهند سات لنك</strong><svg viewBox="0 0 240 20" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><path d="M104 10C84 10 78 3 68 3s-9 11 0 11 9-9-2-8C48 8 36 11 8 10M136 10c20 0 26-7 36-7s9 11 0 11-9-9 2-8c18 2 30 5 58 4"/><path d="M120 3l7 7-7 7-7-7z"/></svg></div>
 <a class="btn violet" href="https://github.com/tara44x-code/Autohot.x" target="_blank" rel="noopener noreferrer"><span>المشروع على GitHub</span></a>
 <button class="btn teal" id="power" aria-pressed="false"><span>جاري التحميل…</span></button></header>
 <div class="warn" id="old" hidden>سكريبت مؤثرات قديم شغال هسه، فراح تطلع المؤثرات مرتين. أغلقه من أيقونته يم الساعة، وشيله من مجلد بدء التشغيل.</div>
@@ -118,6 +121,7 @@ footer p{margin:0;margin-inline-end:auto;color:var(--dim);font-size:14px}
 <section class="red wide"><h2>برامج ما تطلع بيها المؤثرات</h2>
 <p class="note">إذا كان البرنامج قدامك، توكف المؤثرات والأصوات. شكل المؤشر يبقى.</p>
 <ul id="excl" class="plain"></ul>
+<div class="acts"><button class="btn red" id="findexe"><span>اختار من مكانه</span></button><p class="note" style="flex:1 1 220px">للألعاب والبرامج المحمولة: روح لمجلد اللعبة واختار ملف exe مالها، أو اسحبه وافلته هنا.</p><input type="file" id="exefile" accept=".exe" multiple hidden></div>
 <div class="row"><select id="apps" aria-label="البرامج المفتوحة هسه"><option value="">اختار من البرامج المفتوحة</option></select></div>
 <div class="row"><input id="exe" dir="ltr" placeholder="photoshop.exe" aria-label="اسم البرنامج"><button class="btn red" id="addexe"><span>ضيف</span></button></div></section>
 </main>
@@ -192,7 +196,7 @@ async function add(f){if(!f)return;if(!/\.zip$/i.test(f.name))return toast("لا
  toast("جاري قراءة الملف…",false,true);await busy($("add"),queue(async()=>{const got=await api("import?name="+encodeURIComponent(f.name.replace(/\.zip$/i,"").replace(/_/g," ")),f);show(await api("state"));toast(got.length>1?`انضافت ${got.length} بكجات. اختار واحد وشغله.`:"انضاف البكج. اضغط شغّل هذا البكج.")}))}
 $("add").onclick=()=>$("file").click();$("file").onchange=async e=>{const f=e.target.files[0];await add(f);e.target.value=""};
 let depth=0;addEventListener("dragenter",e=>{e.preventDefault();depth++;$("drop").className="over"});addEventListener("dragleave",()=>{if(--depth<=0){depth=0;$("drop").className=""}});addEventListener("dragover",e=>e.preventDefault());
-addEventListener("drop",async e=>{e.preventDefault();depth=0;$("drop").className="";const all=[...e.dataTransfer.files],snd=all.filter(isAudio);if(snd.length)await addSounds(snd);for(const f of all)if(!isAudio(f))await add(f)});
+addEventListener("drop",async e=>{e.preventDefault();depth=0;$("drop").className="";const all=[...e.dataTransfer.files],snd=all.filter(isAudio);if(snd.length)await addSounds(snd);const ex=all.filter(isExe);if(ex.length)await addExes(ex);for(const f of all)if(!isAudio(f)&&!isExe(f))await add(f)});
 for(const k of checks)$(k).onchange=e=>send("config",{[k]:e.target.checked},"انحفظ");
 for(const k of ranges){$(k).oninput=e=>{drag=true;label(e.target)};$(k).onchange=e=>{drag=false;send("config",{[k]:+e.target.value},"انحفظ")}}
 $("autostart").onchange=e=>send("autostart",{on:e.target.checked},e.target.checked?"راح يشتغل مع وندوز":"ما راح يشتغل مع وندوز");
@@ -214,6 +218,11 @@ $("hotkey").onblur=()=>{if(S)$("hotkey").value=S.config.hotkey};
 $("check").onclick=e=>busy(e.currentTarget,queue(async()=>{show(await api("update",{}));toast(S.update?"اكو نسخة جديدة":"عندك أحدث نسخة")}));
 const exclude=x=>send("config",{exclude:[...S.config.exclude,x]},"انضاف");
 $("addexe").onclick=()=>{const v=$("exe").value.trim();if(!v)return toast("اكتب اسم البرنامج أول",true);exclude(v).then(()=>$("exe").value="")};$("exe").onkeydown=e=>{if(e.key==="Enter")$("addexe").click()};
+const isExe=f=>/\.exe$/i.test(f.name);
+// Only the file's name is used. Nothing is opened or copied.
+async function addExes(fs){const n=fs.map(f=>f.name),bad=n.filter(x=>!/\.exe$/i.test(x)),good=n.filter(x=>/\.exe$/i.test(x));
+ if(good.length)await send("config",{exclude:[...S.config.exclude,...good]},"انضاف: "+good.join("، "));if(bad.length)toast("لازم ملف exe. هذا ما ينفع: "+bad.join("، "),true)}
+$("findexe").onclick=()=>$("exefile").click();$("exefile").onchange=async e=>{const f=[...e.target.files];if(f.length)await addExes(f);e.target.value=""};
 let listed=0;async function apps(){if(Date.now()-listed<1500)return;listed=Date.now();try{const l=await api("apps");$("apps").replaceChildren(el("option",{value:""},"اختار من البرامج المفتوحة"),...l.map(a=>el("option",{value:a.exe},a.title.slice(0,60)+" ("+a.exe+")")))}catch{}}
 apps();addEventListener("focus",apps);$("apps").onchange=e=>{const v=e.target.value;if(v)exclude(v);e.target.value=""};
 </script></body></html>
